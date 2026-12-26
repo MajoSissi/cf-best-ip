@@ -147,8 +147,12 @@ func DefaultSources() []model.Source {
 			if len(d.urls) > 1 {
 				id = fmt.Sprintf("s%03d_%d", i+1, j+1)
 			}
+			typ, group := model.SourceCDN, d.group
+			if d.group == "中转" {
+				typ, group = model.SourceRelay, "ProxyIP"
+			}
 			out = append(out, model.Source{
-				ID: id, Name: d.name, URL: u, Group: d.group, Format: d.format, Region: d.region, Enabled: true,
+				ID: id, Name: d.name, URL: u, Type: typ, Group: group, Format: d.format, Region: d.region, Enabled: true,
 			})
 		}
 	}

@@ -14,11 +14,18 @@ const (
 	KindWarp   = "warp"
 )
 
+// Source types.
+const (
+	SourceCDN   = "cdn"
+	SourceRelay = "relay"
+)
+
 // Source is an upstream IP/domain/relay list.
 type Source struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	URL       string    `json:"url"`
+	Type      string    `json:"type"`
 	Group     string    `json:"group,omitempty"`
 	Format    string    `json:"format,omitempty"`
 	Region    string    `json:"region,omitempty"`
@@ -28,6 +35,8 @@ type Source struct {
 	LastError string    `json:"lastError,omitempty"`
 	Count     int       `json:"count"`
 }
+
+func (s Source) IsRelay() bool { return s.Type == SourceRelay }
 
 // Candidate is one endpoint parsed from a source.
 type Candidate struct {

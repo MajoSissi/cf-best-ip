@@ -553,6 +553,7 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Name   string `json:"name"`
 			URL    string `json:"url"`
+			Type   string `json:"type"`
 			Group  string `json:"group"`
 			Format string `json:"format"`
 			Region string `json:"region"`
@@ -570,6 +571,11 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 		if in.Name == "" {
 			in.Name = in.URL
 		}
+		typ, err := normalizeSourceType(in.Type)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		list := s.st.Sources()
 		for _, src := range list {
 			if src.URL == in.URL {
@@ -582,6 +588,7 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 			ID:      id,
 			Name:    in.Name,
 			URL:     in.URL,
+			Type:    typ,
 			Group:   strings.TrimSpace(in.Group),
 			Format:  strings.TrimSpace(in.Format),
 			Region:  strings.ToUpper(strings.TrimSpace(in.Region)),
@@ -595,6 +602,17 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "仅支持 GET / POST")
 	}
+}
+
+func normalizeSourceType(raw string) (string, error) {
+	typ := strings.ToLower(strings.TrimSpace(raw))
+	if typ == "" {
+		return model.SourceCDN, nil
+	}
+	if typ != model.SourceCDN && typ != model.SourceRelay {
+		return "", fmt.Errorf("来源类型只能是 cdn 或 relay")
+	}
+	return typ, nil
 }
 
 func nextSourceID(list []model.Source) string {
@@ -652,6 +670,7 @@ func (s *Server) handleSourceItem(w http.ResponseWriter, r *http.Request) {
 			Name    *string `json:"name"`
 			URL     *string `json:"url"`
 			Enabled *bool   `json:"enabled"`
+			Type    *string `json:"type"`
 			Group   *string `json:"group"`
 			Format  *string `json:"format"`
 			Region  *string `json:"region"`
@@ -675,6 +694,14 @@ func (s *Server) handleSourceItem(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Enabled != nil {
 			list[idx].Enabled = *in.Enabled
+		}
+		if in.Type != nil {
+			typ, err := normalizeSourceType(*in.Type)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			list[idx].Type = typ
 		}
 		if in.Group != nil {
 			list[idx].Group = strings.TrimSpace(*in.Group)
@@ -831,6 +858,7 @@ func (s *Server) handleSourcePreview(w http.ResponseWriter, r *http.Request) {
 	} else if r.Method == http.MethodPost {
 		var in struct {
 			URL    string `json:"url"`
+			Type   string `json:"type"`
 			Group  string `json:"group"`
 			Format string `json:"format"`
 			Region string `json:"region"`
@@ -844,8 +872,14 @@ func (s *Server) handleSourcePreview(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "来源地址必须以 http:// 或 https:// 开头")
 			return
 		}
+		typ, terr := normalizeSourceType(in.Type)
+		if terr != nil {
+			writeErr(w, http.StatusBadRequest, terr.Error())
+			return
+		}
 		src = model.Source{
 			URL:    in.URL,
+			Type:   typ,
 			Group:  strings.TrimSpace(in.Group),
 			Format: strings.TrimSpace(in.Format),
 			Region: strings.ToUpper(strings.TrimSpace(in.Region)),

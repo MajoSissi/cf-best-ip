@@ -42,6 +42,34 @@ func TestParseRejectsInvalid(t *testing.T) {
 	}
 }
 
+func TestParseSourceType(t *testing.T) {
+	body := "1.2.3.4:443#HK\n8.8.8.8:443\n"
+	relay := Parse(model.Source{ID: "r1", Type: model.SourceRelay, Group: "ProxyIP"}, body)
+	if len(relay) != 2 {
+		t.Fatalf("want 2 relay candidates, got %d", len(relay))
+	}
+	for _, c := range relay {
+		if c.Kind != model.KindRelay {
+			t.Errorf("relay source candidate kind = %q, want relay", c.Kind)
+		}
+	}
+	cdn := Parse(model.Source{ID: "c1", Type: model.SourceCDN}, body)
+	if len(cdn) != 2 {
+		t.Fatalf("want 2 cdn candidates, got %d", len(cdn))
+	}
+	for _, c := range cdn {
+		if c.Kind == model.KindRelay {
+			t.Errorf("cdn source candidate kind = relay")
+		}
+	}
+	// A group named 中转 must not decide the type; type drives parsing.
+	legacy := Parse(model.Source{ID: "c2", Type: model.SourceCDN, Group: "中转"}, body)
+	for _, c := range legacy {
+		if c.Kind == model.KindRelay {
+			t.Errorf("group must not turn a CDN source into relay")
+		}
+	}
+}
 func TestMergePrefersEarlierSource(t *testing.T) {
 	a := []model.Candidate{{IP: "1.1.1.1", Port: 443, SourceID: "s01", RegionHint: "HK"}}
 	b := []model.Candidate{{IP: "1.1.1.1", Port: 443, SourceID: "s02"}, {IP: "2.2.2.2", Port: 443, SourceID: "s02"}}

@@ -38,20 +38,20 @@
 
   <main class="main">
     <header class="page-head">
-      <div class="page-titles">
-        <h1 id="page-title">订阅</h1>
-        <p class="desc" id="page-desc">按条件生成可直接导入客户端的订阅链接。</p>
+      <h1 id="page-title">订阅</h1>
+      <div class="page-actions">
+        <span class="saved" id="cfg-state" hidden>已保存</span>
+        <button class="btn ghost" id="btn-sub-back" type="button" hidden>返回列表</button>
+        <button class="btn primary" id="btn-new-sub" type="button" hidden>新建订阅</button>
+        <button class="btn primary" id="btn-sub-save" type="button" hidden>保存订阅</button>
+        <button class="btn primary" id="btn-add-task" type="button" hidden>新建任务</button>
+        <button class="btn primary" id="btn-refresh" type="button" hidden>更新来源</button>
       </div>
-      <span class="saved" id="cfg-state">已保存</span>
     </header>
 
     <!-- 订阅 -->
     <section class="view on" data-view="sub">
       <div id="sub-list-view">
-        <div class="list-toolbar">
-          <p class="hint">每个订阅有唯一固定链接 <code>/sub/{id}</code>；修改名称或配置后链接不变，客户端无需换链接。</p>
-          <button class="btn primary small" id="btn-new-sub" type="button">新建订阅</button>
-        </div>
         <div class="sub-list" id="sub-list"></div>
       </div>
 
@@ -59,7 +59,6 @@
       <div class="card">
         <div class="card-head">
           <h2 id="sub-editor-title">新建订阅</h2>
-          <button class="btn small ghost" id="btn-sub-back" type="button">返回列表</button>
         </div>
         <div class="form-grid">
           <div class="field">
@@ -83,7 +82,6 @@
           <button class="seg-item" type="button" data-type="relay">中转</button>
           <button class="seg-item" type="button" data-type="all">两者都输出</button>
         </div>
-        <p class="note" id="sub-type-note"></p>
       </div>
 
       <div class="card">
@@ -159,7 +157,6 @@
               <option value="source">按来源顺序</option>
             </select>
           </div>
-          <p class="hint field-full" id="sub-relay-note">中转延迟 = 本机 TCP 建连耗时，仅代表本地可达性，不代表中转回源到 Cloudflare 的线路质量。</p>
         </div>
       </div>
 
@@ -187,7 +184,6 @@
               <button class="chip" type="button" data-var=" " title="空格">空格</button>
             </div>
           </div>
-          <p class="hint field-full">留空使用默认“地区 代码 序号”；连续空格会被压缩，[ ] 会被移除。</p>
         </div>
       </div>
 
@@ -199,10 +195,6 @@
         </div>
         <div class="url-meta"><span id="sub-count">–</span><a id="open-sub" href="#" target="_blank" rel="noopener" hidden>打开订阅</a></div>
         <pre class="preview" id="sub-preview"></pre>
-        <div class="sub-actions">
-          <button class="btn primary" id="btn-sub-save" type="button">保存订阅</button>
-          <button class="btn ghost" id="btn-sub-cancel" type="button">取消</button>
-        </div>
       </div>
       </div>
 
@@ -287,20 +279,11 @@
 
     <!-- 任务 -->
     <section class="view" data-view="tasks">
-      <div class="toolbar">
-        <button class="btn primary" id="btn-add-task" type="button">新增任务</button>
-        <span class="tasks-note" id="task-running-note"></span>
-      </div>
       <div class="task-list" id="task-list"></div>
     </section>
 
     <!-- 来源 -->
     <section class="view" data-view="sources">
-      <div class="toolbar">
-        <button class="btn primary" id="btn-refresh" type="button">更新全部来源</button>
-        <span class="tasks-note" id="source-running-note"></span>
-      </div>
-
       <div class="card">
         <div class="card-head"><h2>添加来源</h2></div>
         <form class="add-src" id="add-src">
@@ -313,13 +296,21 @@
             <input id="add-url" type="url" placeholder="https://example.com/ips.txt" required autocomplete="off">
           </div>
           <div class="field field-narrow">
-            <label class="label" for="add-group">分组 <span class="tip" tabindex="0" data-tip="标记来源类型，决定解析方式与展示分组。">!</span></label>
+            <label class="label" for="add-type">类型 <span class="tip" tabindex="0" data-tip="CDN：参与 CDN 延迟 / 测速任务；中转：参与延迟测试（中转）。分组是独立的分类属性。">!</span></label>
+            <select id="add-type">
+              <option value="cdn">CDN</option>
+              <option value="relay">中转</option>
+            </select>
+          </div>
+          <div class="field field-narrow">
+            <label class="label" for="add-group">分组 <span class="tip" tabindex="0" data-tip="仅用于分类筛选；留空按类型与格式自动识别解析方式。">!</span></label>
             <select id="add-group">
-              <option value="">自动</option>
-              <option value="IPv4">IPv4</option>
+              <option value="">无分组</option>
+              <option value="实测">实测</option>
+              <option value="优选">优选</option>
               <option value="IPv6">IPv6</option>
               <option value="域名">域名</option>
-              <option value="中转">中转</option>
+              <option value="ProxyIP">ProxyIP</option>
               <option value="WARP">WARP</option>
             </select>
           </div>
@@ -361,6 +352,10 @@
           </div>
         </div>
         <div class="filter-row">
+          <span class="label">类型</span>
+          <div class="chips" id="src-type"></div>
+        </div>
+        <div class="filter-row">
           <span class="label">分组</span>
           <div class="chips" id="src-group"></div>
         </div>
@@ -378,6 +373,7 @@
           <span>来源</span>
           <span>上次更新</span>
           <span>数量</span>
+          <span></span>
         </div>
         <div class="src-list" id="src-list"></div>
       </div>
@@ -483,7 +479,7 @@
   <div class="modal-backdrop"></div>
   <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
     <header class="modal-head">
-      <h2 id="task-modal-title">新增任务</h2>
+      <h2 id="task-modal-title">新建任务</h2>
       <button class="btn small ghost" id="task-modal-close" type="button">关闭</button>
     </header>
     <form class="task-form" id="task-form">

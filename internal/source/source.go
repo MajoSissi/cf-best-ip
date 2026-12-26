@@ -59,33 +59,44 @@ var (
 func Parse(src model.Source, body string) []model.Candidate {
 	format := src.Format
 	if format == "" {
-		switch src.Group {
-		case "IPv6":
-			format = "ipv6"
-		case "域名":
-			format = "domain"
-		case "中转":
+		if src.Type == model.SourceRelay {
 			format = "relay"
-		case "WARP":
-			format = "warp"
-		default:
-			format = "list"
+		} else {
+			switch src.Group {
+			case "IPv6":
+				format = "ipv6"
+			case "域名":
+				format = "domain"
+			case "WARP":
+				format = "warp"
+			default:
+				format = "list"
+			}
 		}
 	}
+	var cands []model.Candidate
 	switch format {
 	case "ipv6":
-		return parseIPv6List(src, body)
+		cands = parseIPv6List(src, body)
 	case "domain":
-		return parseDomainList(src, body)
+		cands = parseDomainList(src, body)
 	case "warp":
-		return parseWarpList(src, body)
+		cands = parseWarpList(src, body)
 	case "zipcm", "ipdb", "autosub", "baregeo", "barecc", "cbjson", "qianqi", "rxcsv", "emilia", "farel", "wwuyi":
-		return parseRelay(src, format, body)
+		cands = parseRelay(src, format, body)
 	case "relay":
-		return parseRelay(src, "loose", body)
+		cands = parseRelay(src, "loose", body)
 	default:
-		return parseList(src, body)
+		cands = parseList(src, body)
 	}
+	if src.IsRelay() {
+		for i := range cands {
+			if cands[i].Kind != model.KindWarp {
+				cands[i].Kind = model.KindRelay
+			}
+		}
+	}
+	return cands
 }
 
 func cleanLine(raw string) string {
@@ -487,7 +498,15 @@ func parseRelay(src model.Source, format, body string) []model.Candidate {
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
 			}
-			tok := strings.Fields(line)[0]
+			addr := line
+			if i := strings.Index(addr, "#"); i >= 0 {
+				addr = strings.TrimSpace(addr[:i])
+			}
+			fields := strings.Fields(addr)
+			if len(fields) == 0 {
+				continue
+			}
+			tok := fields[0]
 			host, port := tok, 443
 			if h, p, ok := strings.Cut(tok, ":"); ok && !strings.Contains(h, ":") {
 				if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {

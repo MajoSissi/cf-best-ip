@@ -4,7 +4,7 @@
 
 ## 能力
 
-- 定时拉取来源 IP 列表（内置 18 组、约 130 个来源，可在界面增删/启停，支持 IPv4 / IPv6 / 域名 / 中转 / WARP）
+- 定时拉取来源列表（内置约 130 个来源，可在界面增删/启停/批量操作；来源类型分为 CDN 与中转，分组是独立的筛选属性，支持 IPv4 / IPv6 / 域名 / WARP 及多种中转格式）
 - 测试任务可自定义：在「任务」页新增多个延迟测试 / 测速任务，每个任务可单独设置地区、调度（固定间隔或 Cron）、并发、超时、每轮上限、每地区保底、代理；测速任务还可设置测速流量、仅测延迟通过的节点、延迟上限。测试任务串行执行，互不冲突但不会同时运行
 - 多地区测试按「每地区保底 + 剩余名额均衡分配」挑选节点：每个地区先取满保底（小地区按实际候选数封顶），剩余名额在还有候选的地区之间均分；节点按最久没测过优先轮转，也可改为随机抽取
 - 测试超时不计入每轮名额：超时节点会标记出来，并在同一轮内自动补选其他候选，直到有效测试数达到每轮上限或候选耗尽
@@ -77,7 +77,7 @@ POST /api/sub/preview  # 调试：提交订阅配置，返回数量与前 12 行
 - `GET /api/overview` 总览（状态、统计、地区分布）
 - `GET /api/results?sort=&q=&region=&type=&status=&minSpeed=&maxLatency=&page=&pageSize=` 结果列表
 - `GET /api/regions` 地区汇总
-- `GET/POST /api/sources` 来源列表/新增（`name` `url` `group` `format` `region`）
+- `GET/POST /api/sources` 来源列表/新增（`name` `url` `type=cdn|relay` `group` `format` `region`）
 - `PUT/DELETE /api/sources/{id}` 修改/删除来源
 - `POST /api/sources/batch` 批量启用/停用/删除来源（`ids`、`action=enable|disable|delete`）
 - `GET /api/sources/preview?id=` 读取本地缓存的来源原始内容并解析预览；`POST /api/sources/preview` 在线抓取新参数预览

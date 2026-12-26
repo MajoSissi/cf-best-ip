@@ -4,12 +4,12 @@
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
-  const VIEW_META = {
-    sub: ["订阅", "创建并管理订阅；每个订阅有唯一的固定链接 /sub/{id}，修改配置不影响链接。"],
-    results: ["结果", "测速与延迟结果列表，CDN 与中转分开查看。"],
-    tasks: ["任务", "延迟测试与测速任务的调度、执行与进度。"],
-    sources: ["来源", "拉取 Cloudflare 优选 IP / 中转地址列表。"],
-    settings: ["设置", "来源调度、代理、探测参数与地区置顶。"],
+  const VIEW_TITLES = {
+    sub: "订阅",
+    results: "结果",
+    tasks: "任务",
+    sources: "来源",
+    settings: "设置",
   };
 
   const state = {
@@ -41,6 +41,7 @@
     sourceList: [],
     sourceQuery: "",
     sourceState: "all",
+    sourceType: "",
     sourceGroup: "",
     selectedSources: new Set(),
     sourceSig: "",
@@ -129,14 +130,28 @@
 
   /* ---------- views ---------- */
 
+  function syncPageActions() {
+    const view = state.view;
+    const show = (id, on) => {
+      const el = $(id);
+      if (el) el.hidden = !on;
+    };
+    show("#btn-new-sub", view === "sub" && state.subView === "list");
+    show("#btn-sub-save", view === "sub" && state.subView === "editor");
+    show("#btn-sub-back", view === "sub" && state.subView === "editor");
+    show("#btn-add-task", view === "tasks");
+    show("#btn-refresh", view === "sources");
+    show("#cfg-state", view === "settings");
+  }
+
   function showView(name) {
-    if (!VIEW_META[name]) name = "sub";
+    if (!VIEW_TITLES[name]) name = "sub";
     state.view = name;
     $$(".nav-item").forEach((b) => b.classList.toggle("on", b.dataset.view === name));
     $$(".view").forEach((v) => v.classList.toggle("on", v.dataset.view === name));
-    $("#page-title").textContent = VIEW_META[name][0];
-    $("#page-desc").textContent = VIEW_META[name][1];
+    $("#page-title").textContent = VIEW_TITLES[name];
     if (name === "sub") showSubView(state.subView);
+    syncPageActions();
     if (name === "results") loadResults();
     if (name === "tasks") loadTasks();
     if (name === "sources") loadSources();
@@ -225,10 +240,6 @@
     if (stopAll) stopAll.disabled = !anyBusy;
     const srcBtn = $("#btn-refresh");
     if (srcBtn) srcBtn.disabled = !!st.sourceRunning;
-    const srcNote = $("#source-running-note");
-    if (srcNote) srcNote.textContent = st.sourceRunning ? "正在更新来源…" : "";
-    const note = $("#task-running-note");
-    if (note) note.textContent = st.taskRunning ? `正在运行：${st.taskName || ""}` : "测试任务串行执行，不会同时运行。";
     $$("#src-list .js-refresh").forEach((b) => { b.disabled = !!st.sourceRunning; });
   }
 
@@ -312,22 +323,12 @@
 
   /* ---------- subscription builder ---------- */
 
-  const TYPE_NOTES = {
-    cdn: "只输出 CDN 节点：经过本机延迟 / 测速的 Cloudflare 边缘节点。",
-    relay: "只输出中转节点，数量由中转配额控制；已测中转可按本机 TCP 延迟筛选，测过不通的会自动排除。",
-    all: "同时输出 CDN 与中转，各自使用独立配额与规则。",
-  };
-
   function syncSubType() {
     $$("#sub-type .seg-item").forEach((b) => b.classList.toggle("on", b.dataset.type === state.subType));
-    $("#sub-type-note").textContent = TYPE_NOTES[state.subType];
     const showCDN = state.subType !== "relay";
     const showRelay = state.subType !== "cdn";
     $("#sub-cdn-card").hidden = !showCDN;
     $("#sub-relay-card").hidden = !showRelay;
-    $("#sub-relay-note").textContent = state.subType === "all"
-      ? "中转与 CDN 各自使用独立配额，互不占用名额。"
-      : "中转延迟 = 本机 TCP 建连耗时，仅代表本地可达性，不代表中转回源到 Cloudflare 的线路质量。";
     renderRegionChips();
   }
 
@@ -480,6 +481,7 @@
     state.subView = v;
     $("#sub-list-view").hidden = v !== "list";
     $("#sub-editor-view").hidden = v !== "editor";
+    syncPageActions();
     if (v === "list") {
       state.editingSubId = null;
       loadSubs();
@@ -679,31 +681,47 @@
     }
   }
 
+  function sourceType(s) {
+    return s.type === "relay" ? "relay" : "cdn";
+  }
+
   function filteredSources() {
     const q = state.sourceQuery.toLowerCase();
     return (state.sourceList || []).filter((s) => {
       if (state.sourceState === "enabled" && !s.enabled) return false;
       if (state.sourceState === "disabled" && s.enabled) return false;
       if (state.sourceState === "error" && !s.lastError) return false;
+      if (state.sourceType && sourceType(s) !== state.sourceType) return false;
       if (state.sourceGroup && (s.group || "") !== state.sourceGroup) return false;
       if (q) {
-        const hay = `${s.name} ${s.url} ${s.group || ""} ${s.format || ""} ${s.region || ""}`.toLowerCase();
+        const hay = `${s.name} ${s.url} ${sourceType(s)} ${s.group || ""} ${s.format || ""} ${s.region || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }
 
+  function renderSourceTypes() {
+    const wrap = $("#src-type");
+    if (!wrap) return;
+    const all = state.sourceList || [];
+    const cdn = all.filter((s) => sourceType(s) === "cdn").length;
+    const relay = all.length - cdn;
+    const chip = (val, label, n) => `<button class="chip${state.sourceType === val ? " on" : ""}" type="button" data-type="${val}">${label} <span class="n">${n}</span></button>`;
+    wrap.innerHTML = chip("", "全部", all.length) + chip("cdn", "CDN", cdn) + chip("relay", "中转", relay);
+  }
+
   function renderSourceGroups() {
     const wrap = $("#src-group");
     if (!wrap) return;
+    const pool = (state.sourceList || []).filter((s) => !state.sourceType || sourceType(s) === state.sourceType);
     const counts = new Map();
-    for (const s of state.sourceList || []) {
+    for (const s of pool) {
       const g = s.group || "";
       counts.set(g, (counts.get(g) || 0) + 1);
     }
     const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
-    wrap.innerHTML = `<button class="chip${state.sourceGroup === "" ? " on" : ""}" type="button" data-group="">全部 <span class="n">${(state.sourceList || []).length}</span></button>` +
+    wrap.innerHTML = `<button class="chip${state.sourceGroup === "" ? " on" : ""}" type="button" data-group="">全部 <span class="n">${pool.length}</span></button>` +
       entries.map(([g, n]) => `<button class="chip${state.sourceGroup === g ? " on" : ""}" type="button" data-group="${esc(g)}">${esc(g || "未分组")} <span class="n">${n}</span></button>`).join("");
   }
 
@@ -713,6 +731,7 @@
     for (const id of Array.from(state.selectedSources)) {
       if (!valid.has(id)) state.selectedSources.delete(id);
     }
+    renderSourceTypes();
     renderSourceGroups();
 
     const list = filteredSources();
@@ -741,7 +760,9 @@
       const result = s.lastError
         ? `<span class="meta err" title="${esc(s.lastError)}">失败：${esc(s.lastError)}</span>`
         : `<span class="meta">成功</span>`;
+      const typ = sourceType(s);
       const tags = [
+        `<span class="badge ${typ}">${typ === "relay" ? "中转" : "CDN"}</span>`,
         s.group ? `<span class="tag">${esc(s.group)}</span>` : "",
         s.format ? `<span class="tag">${esc(s.format)}</span>` : "",
         s.region ? `<span class="tag">${esc(s.region)}</span>` : "",
@@ -755,11 +776,6 @@
             <span class="name">${esc(s.name)}</span>${tags}
           </span>
           <span class="url" title="${esc(s.url)}">${esc(s.url)}</span>
-          <span class="src-actions">
-            <button class="btn small ghost js-refresh" type="button" ${st.sourceRunning ? "disabled" : ""}>更新</button>
-            <button class="btn small ghost js-preview" type="button">预览</button>
-            <button class="btn small ghost danger js-del" type="button">删除</button>
-          </span>
         </div>
         <div class="src-col src-state">
           <span class="meta">上次更新 ${esc(fmtDateTime(when))}</span>
@@ -768,6 +784,11 @@
         <div class="src-col src-count">
           <span class="count">${s.count || 0}</span>
           <span class="meta">条</span>
+        </div>
+        <div class="src-col src-ops">
+          <button class="btn small ghost js-refresh" type="button" ${st.sourceRunning ? "disabled" : ""}>更新</button>
+          <button class="btn small ghost js-preview" type="button">预览</button>
+          <button class="btn small ghost danger js-del" type="button">删除</button>
         </div>
       </div>`;
     }).join("");
@@ -939,7 +960,7 @@
   function renderTasks() {
     const wrap = $("#task-list");
     if (state.tasks.length === 0) {
-      wrap.innerHTML = `<p class="empty">还没有任务，点上方“新增任务”。</p>`;
+      wrap.innerHTML = `<p class="empty">还没有任务，点右上角“新建任务”。</p>`;
       return;
     }
     const st = (state.overview && state.overview.state) || {};
@@ -968,6 +989,7 @@
       return `<div class="task-row${t.enabled ? "" : " task-off"}" data-id="${esc(t.id)}">
         <div class="task-main">
           <div class="task-title">
+            <label class="switchwrap"><input type="checkbox" class="switch js-task-toggle" ${t.enabled ? "checked" : ""} aria-label="启用 ${esc(t.name)}"></label>
             <span class="name">${esc(t.name)}</span>
             <span class="tag">${esc(TASK_TYPE_LABEL[t.type] || t.type)}</span>
             ${t.proxy ? `<span class="tag">代理</span>` : ""}
@@ -982,7 +1004,6 @@
             ${t.randomize ? `<span>随机</span>` : ""}
             ${extra ? `<span>${esc(extra)}</span>` : ""}
           </div>
-          ${t.type === "relay" ? `<div class="task-hint">仅测本机到中转 IP/域名的 TCP 延迟，不代表中转回源线路。</div>` : ""}
           <div class="task-msg${running ? " running" : ""}">${running
             ? `正在运行… ${esc(st.taskMsg || "")}`
             : hasTime(t.lastRunAt)
@@ -991,7 +1012,6 @@
           ${progress}
         </div>
         <div class="task-side">
-          <label class="switchwrap"><input type="checkbox" class="switch js-task-toggle" ${t.enabled ? "checked" : ""} aria-label="启用 ${esc(t.name)}"></label>
           ${running
             ? `<button class="btn small ghost danger js-task-stop" type="button">强制停止</button>`
             : `<button class="btn small ghost js-task-run" type="button" ${st.taskRunning ? "disabled" : ""}>运行</button>`}
@@ -1031,7 +1051,7 @@
       cron: "0 * * * *", concurrency: 16, timeoutSec: 6, limit: 800, minPerRegion: 0,
       bytes: 1000000, maxLatencyMs: 0, requireLatency: false, proxy: false, enabled: true,
     };
-    $("#task-modal-title").textContent = task ? "编辑任务" : "新增任务";
+    $("#task-modal-title").textContent = task ? "编辑任务" : "新建任务";
     $("#tf-name").value = t.name || "";
     $("#tf-type").value = t.type || "latency";
     $("#tf-mode").value = t.mode || "interval";
@@ -1277,7 +1297,6 @@
     $("#btn-new-sub").addEventListener("click", openNewSub);
     $("#sub-id").addEventListener("input", updateSubURLBar);
     $("#btn-sub-back").addEventListener("click", () => showSubView("list"));
-    $("#btn-sub-cancel").addEventListener("click", () => showSubView("list"));
     $("#btn-sub-save").addEventListener("click", saveSub);
     $("#sub-list").addEventListener("click", async (ev) => {
       const row = ev.target.closest(".sub-row");
@@ -1388,6 +1407,7 @@
       const payload = {
         name: $("#add-name").value.trim(),
         url: $("#add-url").value.trim(),
+        type: $("#add-type").value,
         group: $("#add-group").value,
         format: $("#add-format").value,
         region: $("#add-region").value.trim().toUpperCase(),
@@ -1417,6 +1437,7 @@
       }
       previewSource("", {
         url,
+        type: $("#add-type").value,
         group: $("#add-group").value,
         format: $("#add-format").value,
         region: $("#add-region").value.trim().toUpperCase(),
@@ -1449,6 +1470,13 @@
 
     $("#src-search").addEventListener("input", (ev) => { state.sourceQuery = ev.target.value.trim(); renderSources(); });
     $("#src-state").addEventListener("change", (ev) => { state.sourceState = ev.target.value; renderSources(); });
+    $("#src-type").addEventListener("click", (ev) => {
+      const chip = ev.target.closest(".chip");
+      if (!chip) return;
+      state.sourceType = chip.dataset.type || "";
+      state.sourceGroup = "";
+      renderSources();
+    });
     $("#src-group").addEventListener("click", (ev) => {
       const chip = ev.target.closest(".chip");
       if (!chip) return;

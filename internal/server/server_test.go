@@ -237,7 +237,7 @@ func TestSourcesCRUD(t *testing.T) {
 	srv, st := newTestServer(t)
 	before := len(st.Sources())
 
-	payload := `{"name":"测试源","url":"https://example.com/ips.txt"}`
+	payload := `{"name":"测试源","url":"https://example.com/ips.txt","type":"relay","group":"ProxyIP"}`
 	resp, err := http.Post(srv.URL+"/api/sources", "application/json", strings.NewReader(payload))
 	if err != nil {
 		t.Fatal(err)
@@ -252,6 +252,16 @@ func TestSourcesCRUD(t *testing.T) {
 	}
 	if len(st.Sources()) != before+1 {
 		t.Fatalf("source not added")
+	}
+	for _, s := range st.Sources() {
+		if s.ID == created.ID && (s.Type != model.SourceRelay || s.Group != "ProxyIP") {
+			t.Errorf("source type/group not saved: %+v", s)
+		}
+	}
+	badType, _ := http.Post(srv.URL+"/api/sources", "application/json", strings.NewReader(`{"url":"https://example.com/ips2.txt","type":"weird"}`))
+	badType.Body.Close()
+	if badType.StatusCode != 400 {
+		t.Errorf("invalid type status = %d", badType.StatusCode)
 	}
 
 	dup, _ := http.Post(srv.URL+"/api/sources", "application/json", strings.NewReader(payload))
