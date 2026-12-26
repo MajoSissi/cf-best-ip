@@ -215,10 +215,9 @@
       <div class="card">
         <div class="card-head">
           <h2>筛选</h2>
-          <div class="filter-tools">
-            <input class="filter-search" id="res-q" type="search" placeholder="搜索 IP / 来源 / 标签 / 地区" aria-label="搜索" autocomplete="off">
-            <input class="region-search" id="res-region-search" type="search" placeholder="搜索地区" aria-label="搜索地区" autocomplete="off">
-          </div>
+        </div>
+        <div class="filter-search-row">
+          <input class="filter-search" id="res-q" type="search" placeholder="搜索 IP / 来源 / 标签 / 地区" aria-label="搜索" autocomplete="off">
         </div>
         <div class="filter-row">
           <span class="label">类型</span>
@@ -242,6 +241,10 @@
           <span class="label">条件</span>
           <label class="inline-field">延迟 ≤ <input id="res-max-latency" type="number" min="0" placeholder="不限"> ms</label>
           <label class="inline-field">速度 ≥ <input id="res-min-speed" type="number" min="0" step="0.1" placeholder="不限"> Mbps</label>
+        </div>
+        <div class="filter-row filter-region">
+          <span class="label">地区</span>
+          <input class="region-search" id="res-region-search" type="search" placeholder="搜索地区" aria-label="搜索地区" autocomplete="off">
         </div>
         <div class="region-grid" id="res-region-chips"></div>
       </div>
@@ -434,15 +437,15 @@
       <div class="card">
         <div class="card-head">
           <h2>来源列表</h2>
-          <div class="filter-tools">
-            <input class="filter-search" id="src-search" type="search" placeholder="搜索名称 / 地址" aria-label="搜索来源" autocomplete="off">
-            <select id="src-state" aria-label="按状态筛选">
-              <option value="all">全部状态</option>
-              <option value="enabled">已启用</option>
-              <option value="disabled">已停用</option>
-              <option value="error">拉取失败</option>
-            </select>
-          </div>
+        </div>
+        <div class="filter-search-row">
+          <input class="filter-search" id="src-search" type="search" placeholder="搜索名称 / 地址" aria-label="搜索来源" autocomplete="off">
+          <select id="src-state" aria-label="按状态筛选">
+            <option value="all">全部状态</option>
+            <option value="enabled">已启用</option>
+            <option value="disabled">已停用</option>
+            <option value="error">拉取失败</option>
+          </select>
         </div>
         <div class="filter-row">
           <span class="label">类型</span>

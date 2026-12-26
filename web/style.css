@@ -894,14 +894,17 @@ pre::-webkit-scrollbar-thumb, .table-wrap::-webkit-scrollbar-thumb, textarea::-w
 .sc-next-row b { color: var(--text); font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ---------- results filter additions ---------- */
-.filter-tools { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.filter-search-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .filter-search {
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
   font-size: 12px;
-  width: 220px;
-  flex: none;
+  flex: 1 1 240px;
+  min-width: 0;
 }
+.filter-search-row select { flex: none; width: 140px; }
+.filter-region { align-items: center; }
+.filter-region .region-search { width: 200px; }
 .filter-nums .inline-field {
   display: flex;
   align-items: center;
@@ -934,8 +937,9 @@ pre::-webkit-scrollbar-thumb, .table-wrap::-webkit-scrollbar-thumb, textarea::-w
 .src-preview-cached { color: var(--faint); font-size: 11px; }
 
 @media (max-width: 960px) {
-  .filter-tools { margin-left: 0; justify-content: flex-start; }
-  .filter-search { width: 160px; }
+  .filter-search { flex: 1 1 100%; }
+  .filter-search-row select { width: 100%; }
+  .filter-region .region-search { width: 100%; }
 }
 
 /* relay latency */
