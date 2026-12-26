@@ -380,7 +380,12 @@
   }
 
   function updateSubURLBar() {
-    const url = state.editingSubId ? subPublicURL(state.editingSubId) : "";
+    let id = state.editingSubId;
+    if (!id) {
+      const typed = $("#sub-id").value.trim();
+      if (/^[A-Za-z0-9_-]{1,32}$/.test(typed)) id = typed;
+    }
+    const url = id ? subPublicURL(id) : "";
     $("#sub-url").textContent = url || "保存后生成固定链接";
     const open = $("#open-sub");
     if (url) {
@@ -533,6 +538,10 @@
   function openNewSub() {
     state.editingSubId = null;
     $("#sub-editor-title").textContent = "新建订阅";
+    const idInput = $("#sub-id");
+    idInput.value = "";
+    idInput.readOnly = false;
+    idInput.placeholder = "留空自动生成，如 hk-fast";
     applySubConfig({ name: "", type: "cdn", regions: [] });
     showSubView("editor");
     updateSubURLBar();
@@ -542,6 +551,10 @@
   function openEditSub(s) {
     state.editingSubId = s.id;
     $("#sub-editor-title").textContent = "编辑订阅";
+    const idInput = $("#sub-id");
+    idInput.value = s.id;
+    idInput.readOnly = true;
+    idInput.placeholder = "";
     applySubConfig(s);
     showSubView("editor");
     updateSubURLBar();
@@ -550,6 +563,10 @@
 
   async function saveSub() {
     const payload = Object.assign({ name: $("#sub-name").value.trim() }, collectConfig());
+    if (!state.editingSubId) {
+      const customID = $("#sub-id").value.trim();
+      if (customID) payload.id = customID;
+    }
     try {
       let saved;
       if (state.editingSubId) {
@@ -1258,6 +1275,7 @@
     });
 
     $("#btn-new-sub").addEventListener("click", openNewSub);
+    $("#sub-id").addEventListener("input", updateSubURLBar);
     $("#btn-sub-back").addEventListener("click", () => showSubView("list"));
     $("#btn-sub-cancel").addEventListener("click", () => showSubView("list"));
     $("#btn-sub-save").addEventListener("click", saveSub);

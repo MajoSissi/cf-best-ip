@@ -48,14 +48,11 @@
     <!-- 订阅 -->
     <section class="view on" data-view="sub">
       <div id="sub-list-view">
-        <div class="card">
-          <div class="card-head">
-            <h2>订阅列表</h2>
-            <button class="btn primary small" id="btn-new-sub" type="button">新建订阅</button>
-          </div>
-          <p class="hint">每个订阅有唯一的固定链接 <code>/sub/{id}</code>；修改名称或配置后链接不变，客户端无需换链接。</p>
-          <div class="sub-list" id="sub-list"></div>
+        <div class="list-toolbar">
+          <p class="hint">每个订阅有唯一固定链接 <code>/sub/{id}</code>；修改名称或配置后链接不变，客户端无需换链接。</p>
+          <button class="btn primary small" id="btn-new-sub" type="button">新建订阅</button>
         </div>
+        <div class="sub-list" id="sub-list"></div>
       </div>
 
       <div id="sub-editor-view" hidden>
@@ -65,7 +62,11 @@
           <button class="btn small ghost" id="btn-sub-back" type="button">返回列表</button>
         </div>
         <div class="form-grid">
-          <div class="field field-wide">
+          <div class="field">
+            <label class="label" for="sub-id">订阅 ID <span class="tip" tabindex="0" data-tip="链接中的唯一标识，可自定义（字母、数字、-、_，最长 32 位）；创建后不可修改，留空自动生成。">!</span></label>
+            <input id="sub-id" type="text" maxlength="32" placeholder="留空自动生成，如 hk-fast" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field">
             <label class="label" for="sub-name">名称 <span class="tip" tabindex="0" data-tip="仅作备注显示，不参与订阅内容，也不影响链接。">!</span></label>
             <input id="sub-name" type="text" maxlength="60" placeholder="例如：香港延迟（可留空）" autocomplete="off">
           </div>

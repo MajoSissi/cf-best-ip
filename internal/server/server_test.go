@@ -130,6 +130,35 @@ func TestSubEndpoint(t *testing.T) {
 	}
 }
 
+func TestSubCustomID(t *testing.T) {
+	srv, _ := newTestServer(t)
+	created := createSub(t, srv, `{"id":"hk-fast","name":"自定义","type":"cdn","regions":["HK"],"cdnN":1}`)
+	if created.ID != "hk-fast" {
+		t.Fatalf("id = %q", created.ID)
+	}
+	dup, b := postJSON(t, srv.URL+"/api/subs", http.MethodPost, `{"id":"hk-fast","type":"cdn","regions":["HK"],"cdnN":1}`)
+	if dup.StatusCode != 409 {
+		t.Errorf("dup status=%d body=%s", dup.StatusCode, b.String())
+	}
+	bad, _ := postJSON(t, srv.URL+"/api/subs", http.MethodPost, `{"id":"a/b","type":"cdn","cdnN":1}`)
+	if bad.StatusCode != 400 {
+		t.Errorf("bad id status=%d", bad.StatusCode)
+	}
+	auto := createSub(t, srv, `{"type":"cdn","regions":["HK"],"cdnN":1}`)
+	if auto.ID == "" || auto.ID == "hk-fast" {
+		t.Errorf("auto id = %q", auto.ID)
+	}
+	upd, ub := postJSON(t, srv.URL+"/api/subs/hk-fast", http.MethodPut, `{"id":"other","type":"cdn","regions":["HK"],"cdnN":1}`)
+	if upd.StatusCode != 400 || !strings.Contains(ub.String(), "不可修改") {
+		t.Errorf("put id change: status=%d body=%s", upd.StatusCode, ub.String())
+	}
+	resp, err := http.Get(srv.URL + "/sub/hk-fast")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("custom sub: %v %v", err, resp)
+	}
+	_ = resp.Body.Close()
+}
+
 func TestSubSortPriority(t *testing.T) {
 	srv, _ := newTestServer(t)
 	created := createSub(t, srv, `{"type":"cdn","regions":["HK"],"cdnN":1,"cdnSort":"latency"}`)

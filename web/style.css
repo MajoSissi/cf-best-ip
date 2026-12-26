@@ -1008,7 +1008,9 @@ pre::-webkit-scrollbar-thumb, .table-wrap::-webkit-scrollbar-thumb, textarea::-w
 .relay-lat { color: var(--accent); font-variant-numeric: tabular-nums; }
 
 /* subscription list */
-.sub-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.list-toolbar .hint { margin: 0; }
+.sub-list { display: flex; flex-direction: column; gap: 8px; }
 .sub-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg-soft, rgba(255,255,255,.015)); }
 .sub-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .sub-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }

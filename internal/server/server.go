@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -900,8 +901,22 @@ func (s *Server) handleSourcePreview(w http.ResponseWriter, r *http.Request) {
 }
 
 type subPayload struct {
+	ID   string `json:"id"`
 	Name string `json:"name"`
 	model.SubConfig
+}
+
+var subIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+
+func normalizeSubID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return "", nil
+	}
+	if !subIDRe.MatchString(id) {
+		return "", errors.New("订阅 ID 只能包含字母、数字、- 和 _，长度 1–32")
+	}
+	return id, nil
 }
 
 func normalizeSubPayload(in *subPayload) error {
@@ -932,10 +947,26 @@ func (s *Server) handleSubs(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		customID, err := normalizeSubID(in.ID)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		list := s.st.Subs()
+		id := customID
+		if id == "" {
+			id = nextSubID(list)
+		} else {
+			for _, existing := range list {
+				if existing.ID == id {
+					writeErr(w, http.StatusConflict, "订阅 ID 已存在")
+					return
+				}
+			}
+		}
 		now := time.Now()
 		item := model.Subscription{
-			ID:        nextSubID(list),
+			ID:        id,
 			Name:      in.Name,
 			SubConfig: in.SubConfig,
 			CreatedAt: now,
@@ -979,6 +1010,10 @@ func (s *Server) handleSubItem(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := normalizeSubPayload(&in); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if in.ID != "" && in.ID != id {
+			writeErr(w, http.StatusBadRequest, "订阅 ID 创建后不可修改")
 			return
 		}
 		list[idx].Name = in.Name
