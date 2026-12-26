@@ -1028,6 +1028,9 @@ func (m *Manager) pickTaskCandidates(task model.Task, cfg model.Config, skip map
 			}
 		}
 		cc = strings.ToUpper(cc)
+		if cc == "" {
+			cc = "OT"
+		}
 		if len(regions) > 0 && !regions[cc] {
 			continue
 		}
@@ -1039,9 +1042,6 @@ func (m *Manager) pickTaskCandidates(task model.Task, cfg model.Config, skip map
 			if task.MaxLatencyMs > 0 && (!ok || !r.LatencyOK || r.LatencyMs > task.MaxLatencyMs) {
 				continue
 			}
-		}
-		if cc == "" {
-			cc = "OT"
 		}
 		byRegion[cc] = append(byRegion[cc], c)
 	}

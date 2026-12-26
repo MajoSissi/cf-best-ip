@@ -378,3 +378,35 @@ func TestConfigValidated(t *testing.T) {
 		t.Errorf("invalid config status = %d", resp.StatusCode)
 	}
 }
+
+func TestOverviewRegionCandidatesFromPool(t *testing.T) {
+	srv, st := newTestServer(t)
+	pool := []model.Candidate{
+		{IP: "1.1.1.1", Port: 443, SourceID: "s01", RegionHint: "HK"},
+		{IP: "2.2.2.2", Port: 443, SourceID: "s01", RegionHint: "JP"},
+		{IP: "3.3.3.3", Port: 443, SourceID: "s01", RegionHint: "HK"},
+		{IP: "4.4.4.4", Port: 443, SourceID: "s01"}, // no hint, not yet tested
+	}
+	if err := st.ReplacePool(pool); err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	resp, err := http.Get(srv.URL + "/api/overview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var ov overview
+	if err := json.NewDecoder(resp.Body).Decode(&ov); err != nil {
+		t.Fatal(err)
+	}
+	if ov.Unlabeled != 1 {
+		t.Errorf("unlabeled=%d, want 1", ov.Unlabeled)
+	}
+	got := map[string]int{}
+	for _, rs := range ov.TopRegions {
+		got[rs.Code] = rs.Candidates
+	}
+	if got["HK"] != 2 || got["JP"] != 1 {
+		t.Errorf("region candidates=%v, want HK=2 JP=1", got)
+	}
+}

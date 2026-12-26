@@ -124,6 +124,7 @@ type overview struct {
 	State       model.State     `json:"state"`
 	Sources     sourceSummary   `json:"sources"`
 	Candidates  int             `json:"candidates"`
+	Unlabeled   int             `json:"unlabeled"`
 	Results     int             `json:"results"`
 	Tested      int             `json:"tested"`
 	Relays      int             `json:"relays"`
@@ -146,15 +147,16 @@ type sourceSummary struct {
 }
 
 type regionSummary struct {
-	Code     string  `json:"code"`
-	Name     string  `json:"name"`
-	Count    int     `json:"count"`  // all results in the region
-	Tested   int     `json:"tested"` // CDN nodes with at least one successful test
-	Relay    int     `json:"relay"`  // relay/proxy nodes
-	RelayOK  int     `json:"relayOk"`
-	BestMs   float64 `json:"bestMs"`
-	BestMbps float64 `json:"bestMbps"`
-	AvgMbps  float64 `json:"avgMbps"`
+	Code       string  `json:"code"`
+	Name       string  `json:"name"`
+	Count      int     `json:"count"`      // all results in the region
+	Tested     int     `json:"tested"`     // CDN nodes with at least one successful test
+	Candidates int     `json:"candidates"` // CDN candidates assignable to the region
+	Relay      int     `json:"relay"`      // relay/proxy nodes
+	RelayOK    int     `json:"relayOk"`
+	BestMs     float64 `json:"bestMs"`
+	BestMbps   float64 `json:"bestMbps"`
+	AvgMbps    float64 `json:"avgMbps"`
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
@@ -255,17 +257,23 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		ov.AvgSpeed = round2(spdSum / float64(spdN))
 	}
 	ov.Best = best
-	ov.TopRegions = summarizeRegions(results, cfg.RegionPins)
+	ov.TopRegions, ov.Unlabeled = regionStats(results, s.st.Candidates(), cfg.RegionPins)
 	writeJSON(w, http.StatusOK, ov)
 }
 
-func summarizeRegions(results []model.Result, pins string) []regionSummary {
+// regionStats merges tested results with the source candidate pool so region
+// counts reflect where nodes come from, not only what has already been tested.
+// Candidates without a region hint become assignable after a test resolves
+// their Cloudflare colo; until then they are reported as unlabeled.
+func regionStats(results []model.Result, candidates []model.Candidate, pins string) ([]regionSummary, int) {
 	by := map[string]*regionSummary{}
+	resultRegion := make(map[string]string, len(results))
 	for _, r := range results {
 		cc := r.Region
 		if cc == "" {
 			cc = "OT"
 		}
+		resultRegion[r.Key()] = cc
 		rs, ok := by[cc]
 		if !ok {
 			rs = &regionSummary{Code: cc, Name: region.Name(cc)}
@@ -291,6 +299,34 @@ func summarizeRegions(results []model.Result, pins string) []regionSummary {
 			rs.BestMbps = r.SpeedMbps
 		}
 	}
+	unlabeled := 0
+	for _, c := range candidates {
+		if c.Kind == model.KindRelay {
+			continue
+		}
+		cc := strings.ToUpper(strings.TrimSpace(c.RegionHint))
+		if cc == "" {
+			cc = resultRegion[c.Key()]
+		}
+		if cc == "" {
+			unlabeled++
+			continue
+		}
+		rs, ok := by[cc]
+		if !ok {
+			rs = &regionSummary{Code: cc, Name: region.Name(cc)}
+			by[cc] = rs
+		}
+		rs.Candidates++
+	}
+	if unlabeled > 0 {
+		rs, ok := by["OT"]
+		if !ok {
+			rs = &regionSummary{Code: "OT", Name: region.Name("OT")}
+			by["OT"] = rs
+		}
+		rs.Candidates += unlabeled
+	}
 	out := make([]regionSummary, 0, len(by))
 	for _, rs := range by {
 		if rs.Tested > 0 {
@@ -301,6 +337,10 @@ func summarizeRegions(results []model.Result, pins string) []regionSummary {
 		out = append(out, *rs)
 	}
 	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i].Candidates+out[i].Relay, out[j].Candidates+out[j].Relay
+		if a != b {
+			return a > b
+		}
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count
 		}
@@ -308,7 +348,7 @@ func summarizeRegions(results []model.Result, pins string) []regionSummary {
 	})
 	pinList := splitRegionPins(pins)
 	if len(pinList) == 0 {
-		return out
+		return out, unlabeled
 	}
 	rank := make(map[string]int, len(out))
 	for _, rs := range out {
@@ -317,7 +357,7 @@ func summarizeRegions(results []model.Result, pins string) []regionSummary {
 	sort.SliceStable(out, func(i, j int) bool {
 		return rank[out[i].Code] < rank[out[j].Code]
 	})
-	return out
+	return out, unlabeled
 }
 
 func splitRegionPins(raw string) []string {
@@ -541,7 +581,8 @@ func (s *Server) handleRegions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "仅支持 GET")
 		return
 	}
-	writeJSON(w, http.StatusOK, summarizeRegions(s.st.Results(), s.st.Config().RegionPins))
+	summaries, _ := regionStats(s.st.Results(), s.st.Candidates(), s.st.Config().RegionPins)
+	writeJSON(w, http.StatusOK, summaries)
 }
 
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {

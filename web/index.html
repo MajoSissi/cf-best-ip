@@ -89,7 +89,7 @@
       <div class="card">
         <div class="card-head">
           <h2>地区</h2>
-          <span class="tip" tabindex="0" data-tip="可多选，不选表示全部地区。地区标签上的数字：CDN 模式为可测候选数，中转模式为中转数量，两者模式为“可测/中转”。">!</span>
+          <span class="tip" tabindex="0" data-tip="可多选，不选表示全部地区。地区标签上的数字：CDN 模式为已测通节点数，中转模式为中转数量，两者模式为“CDN/中转”。">!</span>
           <input class="region-search" id="sub-region-search" type="search" placeholder="搜索地区" aria-label="搜索地区" autocomplete="off">
         </div>
         <div class="region-grid" id="region-chips"></div>
@@ -369,6 +369,7 @@
               <input class="region-search" id="tf-region-search" type="search" placeholder="搜索地区" aria-label="搜索地区" autocomplete="off">
             </div>
             <div class="region-grid task-region-grid" id="tf-regions"></div>
+            <p class="hint" id="tf-unlabeled"></p>
           </div>
         </form>
       </div>

@@ -163,3 +163,29 @@ func TestPickTaskCandidatesRelayOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestPickTaskCandidatesUnlabeledRegion(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	var pool []model.Candidate
+	for i := 0; i < 5; i++ {
+		pool = append(pool, model.Candidate{IP: fmt.Sprintf("10.9.0.%d", i+1), Port: 443, SourceID: "s01"})
+	}
+	pool = append(pool, model.Candidate{IP: "10.9.1.1", Port: 443, SourceID: "s01", RegionHint: "HK"})
+	if err := st.ReplacePool(pool); err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	m := New(st)
+	// Region filter without OT must skip unlabeled candidates.
+	got := m.pickTaskCandidates(model.Task{Type: model.TaskLatency, Regions: []string{"HK"}, Limit: 10}, st.Config(), nil, 10)
+	if len(got) != 1 {
+		t.Fatalf("HK-only picked %d, want 1", len(got))
+	}
+	// OT selects unlabeled candidates explicitly.
+	got = m.pickTaskCandidates(model.Task{Type: model.TaskLatency, Regions: []string{"OT"}, Limit: 10}, st.Config(), nil, 10)
+	if len(got) != 5 {
+		t.Fatalf("OT picked %d, want 5", len(got))
+	}
+}

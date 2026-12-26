@@ -1051,9 +1051,14 @@
     const search = $("#tf-region-search");
     const query = (search && search.value || "").trim();
     const relayTask = $("#tf-type").value === "relay";
-    const countOf = (r) => relayTask ? (r.relay ?? 0) : (r.tested ?? 0);
+    const countOf = (r) => relayTask ? (r.relay ?? 0) : (r.candidates ?? 0);
+    const unlabeled = relayTask ? 0 : (state.overview?.unlabeled ?? 0);
     wrap.innerHTML = `<button class="chip region${sel.size === 0 ? " on" : ""}" type="button" data-code=""><span class="nm">全部</span></button>` +
       regions.filter((r) => regionMatches(r, query)).map((r) => `<button class="chip region${sel.has(r.code) ? " on" : ""}" type="button" data-code="${esc(r.code)}"><span class="nm">${esc(r.name)}</span><span class="n">${countOf(r)}</span></button>`).join("");
+    const note = $("#tf-unlabeled");
+    if (note) {
+      note.textContent = unlabeled > 0 ? `「其他」包含 ${unlabeled} 条未标注地区的候选，测试后按 Cloudflare 节点归属自动归类。` : "";
+    }
   }
 
   function openTaskEditor(task) {
