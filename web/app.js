@@ -26,6 +26,7 @@
     subs: [],
     subView: "list",
     editingSubId: null,
+    taskView: "list",
     tasks: [],
     config: null,
     editingTask: null,
@@ -139,7 +140,9 @@
     show("#btn-new-sub", view === "sub" && state.subView === "list");
     show("#btn-sub-save", view === "sub" && state.subView === "editor");
     show("#btn-sub-back", view === "sub" && state.subView === "editor");
-    show("#btn-add-task", view === "tasks");
+    show("#btn-add-task", view === "tasks" && state.taskView === "list");
+    show("#btn-task-save", view === "tasks" && state.taskView === "editor");
+    show("#btn-task-back", view === "tasks" && state.taskView === "editor");
     show("#btn-refresh", view === "sources");
     show("#cfg-state", view === "settings");
   }
@@ -151,6 +154,7 @@
     $$(".view").forEach((v) => v.classList.toggle("on", v.dataset.view === name));
     $("#page-title").textContent = VIEW_TITLES[name];
     if (name === "sub") showSubView(state.subView);
+    if (name === "tasks") showTaskView(state.taskView);
     syncPageActions();
     if (name === "results") loadResults();
     if (name === "tasks") loadTasks();
@@ -486,6 +490,14 @@
       state.editingSubId = null;
       loadSubs();
     }
+  }
+
+  function showTaskView(v) {
+    state.taskView = v;
+    $("#task-list-view").hidden = v !== "list";
+    $("#task-editor-view").hidden = v !== "editor";
+    if (v === "list") state.editingTask = null;
+    syncPageActions();
   }
 
   async function loadSubs() {
@@ -1026,7 +1038,7 @@
     const type = $("#tf-type").value;
     $$(".speed-only").forEach((el) => { el.hidden = type !== "speed"; });
     $$(".speed-or-latency").forEach((el) => { el.hidden = type === "relay"; });
-    if (state.view === "tasks" && !$("#task-modal").hidden) renderTaskRegions(state.taskRegions);
+    if (state.view === "tasks" && !$("#task-editor-view").hidden) renderTaskRegions(state.taskRegions);
     const mode = $("#tf-mode").value;
     $$("#task-form .mode-field").forEach((el) => { el.hidden = el.dataset.mode !== mode; });
   }
@@ -1044,14 +1056,14 @@
       regions.filter((r) => regionMatches(r, query)).map((r) => `<button class="chip region${sel.has(r.code) ? " on" : ""}" type="button" data-code="${esc(r.code)}"><span class="nm">${esc(r.name)}</span><span class="n">${countOf(r)}</span></button>`).join("");
   }
 
-  function openTaskModal(task) {
+  function openTaskEditor(task) {
     state.editingTask = task ? task.id : null;
     const t = task || {
       name: "", type: "latency", regions: [], mode: "interval", intervalMin: 60,
       cron: "0 * * * *", concurrency: 16, timeoutSec: 6, limit: 800, minPerRegion: 0,
       bytes: 1000000, maxLatencyMs: 0, requireLatency: false, proxy: false, enabled: true,
     };
-    $("#task-modal-title").textContent = task ? "编辑任务" : "新建任务";
+    $("#task-editor-title").textContent = task ? "编辑任务" : "新建任务";
     $("#tf-name").value = t.name || "";
     $("#tf-type").value = t.type || "latency";
     $("#tf-mode").value = t.mode || "interval";
@@ -1069,14 +1081,14 @@
     const trs = $("#tf-region-search");
     if (trs) trs.value = "";
     renderTaskRegions(t.regions || []);
+    showTaskView("editor");
     syncTaskTypeFields();
-    $("#task-modal").hidden = false;
     $("#tf-name").focus();
   }
 
-  function closeTaskModal() {
-    $("#task-modal").hidden = true;
-    state.editingTask = null;
+  function closeTaskEditor() {
+    showTaskView("list");
+    loadTasks();
   }
 
   async function saveTask(ev) {
@@ -1116,8 +1128,7 @@
         });
         toast("任务已添加");
       }
-      closeTaskModal();
-      loadTasks();
+      closeTaskEditor();
     } catch (e) {
       toast(e.message);
     }
@@ -1566,7 +1577,6 @@
     });
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && !$("#preview-modal").hidden) closePreview();
-      if (ev.key === "Escape" && !$("#task-modal").hidden) closeTaskModal();
     });
 
     $$("select[data-job]").forEach((sel) => sel.addEventListener("change", () => {
@@ -1651,8 +1661,8 @@
       syncRegionPins();
     });
 
-    $("#btn-add-task").addEventListener("click", () => openTaskModal(null));
-    $("#task-modal-close").addEventListener("click", closeTaskModal);
+    $("#btn-add-task").addEventListener("click", () => openTaskEditor(null));
+    $("#btn-task-back").addEventListener("click", closeTaskEditor);
     $("#task-form").addEventListener("submit", saveTask);
     $("#tf-type").addEventListener("change", syncTaskTypeFields);
     $("#tf-mode").addEventListener("change", syncTaskTypeFields);
@@ -1708,7 +1718,7 @@
         return;
       }
       if (ev.target.closest(".js-task-edit")) {
-        openTaskModal(t);
+        openTaskEditor(t);
         return;
       }
       if (ev.target.closest(".js-task-del")) {

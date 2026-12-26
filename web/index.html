@@ -45,6 +45,8 @@
         <button class="btn primary" id="btn-new-sub" type="button" hidden>新建订阅</button>
         <button class="btn primary" id="btn-sub-save" type="button" hidden>保存订阅</button>
         <button class="btn primary" id="btn-add-task" type="button" hidden>新建任务</button>
+        <button class="btn ghost" id="btn-task-back" type="button" hidden>返回列表</button>
+        <button class="btn primary" id="btn-task-save" type="submit" form="task-form" hidden>保存任务</button>
         <button class="btn primary" id="btn-refresh" type="button" hidden>更新来源</button>
       </div>
     </header>
@@ -279,7 +281,97 @@
 
     <!-- 任务 -->
     <section class="view" data-view="tasks">
-      <div class="task-list" id="task-list"></div>
+      <div id="task-list-view">
+        <div class="task-list" id="task-list"></div>
+      </div>
+
+      <div id="task-editor-view" hidden>
+        <form id="task-form">
+          <div class="card">
+            <div class="card-head"><h2 id="task-editor-title">新建任务</h2></div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="label" for="tf-name">名称</label>
+                <input id="tf-name" type="text" maxlength="60" required autocomplete="off" placeholder="例如：香港延迟">
+              </div>
+              <div class="field">
+                <label class="label" for="tf-type">类型 <span class="tip" tabindex="0" data-tip="延迟测试（CDN）测 Cloudflare 边缘节点的 TLS 握手延迟；测速（CDN）会下载数据；延迟测试（中转）只测本机到中转 IP/域名的 TCP 建连耗时，不代表中转回源线路。">!</span></label>
+                <select id="tf-type">
+                  <option value="latency">延迟测试（CDN）</option>
+                  <option value="speed">测速（CDN）</option>
+                  <option value="relay">延迟测试（中转）</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="tf-mode">调度方式 <span class="tip" tabindex="0" data-tip="固定间隔按上次执行时间计算；Cron 按 5 段表达式在整点触发。">!</span></label>
+                <select id="tf-mode">
+                  <option value="interval">固定间隔</option>
+                  <option value="cron">Cron 表达式</option>
+                </select>
+              </div>
+              <div class="field mode-field" data-mode="interval">
+                <label class="label" for="tf-interval">间隔 (分钟)</label>
+                <input id="tf-interval" type="number" min="1" max="10080" value="60" required>
+              </div>
+              <div class="field mode-field" data-mode="cron">
+                <label class="label" for="tf-cron">Cron 表达式 <span class="tip" tabindex="0" data-tip="5 段格式：分 时 日 月 周，使用本地时区。例如 0 * * * * 表示每小时整点。">!</span></label>
+                <input id="tf-cron" type="text" placeholder="0 * * * *" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label class="label" for="tf-concurrency">并发数 <span class="tip" tabindex="0" data-tip="同时探测的节点数量。调大更快，但更占连接数与带宽。">!</span></label>
+                <input id="tf-concurrency" type="number" min="1" max="256" value="16" required>
+              </div>
+              <div class="field">
+                <label class="label" for="tf-timeout">单节点超时 (秒) <span class="tip" tabindex="0" data-tip="单个节点探测的最长等待时间，超过判定为超时，不占每轮名额。">!</span></label>
+                <input id="tf-timeout" type="number" min="1" max="60" value="6" required>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>测试条件</h2></div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="label" for="tf-limit">每轮上限 <span class="tip" tabindex="0" data-tip="每轮最多计入多少个有效测试，优先测试最久没有测过的节点。">!</span></label>
+                <input id="tf-limit" type="number" min="1" max="100000" value="800" required>
+              </div>
+              <div class="field">
+                <label class="label" for="tf-min-per-region">每地区保底 <span class="tip" tabindex="0" data-tip="每个地区本轮至少计入多少个节点；小地区按实际可测候选数封顶，剩余名额在还有候选的地区之间均衡分配。0 表示不设保底。">!</span></label>
+                <input id="tf-min-per-region" type="number" min="0" max="100000" value="0">
+              </div>
+              <div class="field field-switch">
+                <span class="label">随机抽取 <span class="tip" tabindex="0" data-tip="从符合条件的候选中随机挑选本轮要测的节点，而不是优先挑最久没测过的。">!</span></span>
+                <label class="switchwrap"><input type="checkbox" class="switch" id="tf-randomize"><span>随机挑选节点</span></label>
+              </div>
+              <div class="field speed-only">
+                <label class="label" for="tf-bytes">测速流量 (KB) <span class="tip" tabindex="0" data-tip="每个节点下载的数据量。越大结果越稳定，整轮耗时也越长。">!</span></label>
+                <input id="tf-bytes" type="number" min="64" max="48828" value="977" required>
+              </div>
+              <div class="field speed-only">
+                <label class="label" for="tf-max-latency">延迟上限 (ms) <span class="tip" tabindex="0" data-tip="只测延迟不高于该值的节点；0 表示不限。依赖已有的延迟测试结果。">!</span></label>
+                <input id="tf-max-latency" type="number" min="0" max="60000" value="0">
+              </div>
+              <div class="field field-switch speed-only">
+                <span class="label">延迟前置 <span class="tip" tabindex="0" data-tip="打开后只测延迟测试通过的节点，避免对不通的节点浪费测速流量。">!</span></span>
+                <label class="switchwrap"><input type="checkbox" class="switch" id="tf-require-latency"><span>仅测延迟通过的节点</span></label>
+              </div>
+              <div class="field field-switch">
+                <span class="label">代理 <span class="tip" tabindex="0" data-tip="执行本任务时使用代理设置中的代理地址。">!</span></span>
+                <label class="switchwrap"><input type="checkbox" class="switch" id="tf-proxy"><span>执行时走代理</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>地区</h2>
+              <span class="tip" tabindex="0" data-tip="只测试勾选地区的候选节点；不选表示全部地区。CDN 任务只测边缘节点，中转任务只测中转节点。">!</span>
+              <input class="region-search" id="tf-region-search" type="search" placeholder="搜索地区" aria-label="搜索地区" autocomplete="off">
+            </div>
+            <div class="region-grid task-region-grid" id="tf-regions"></div>
+          </div>
+        </form>
+      </div>
     </section>
 
     <!-- 来源 -->
@@ -472,91 +564,6 @@
         <pre class="preview" id="preview-raw"></pre>
       </div>
     </div>
-  </div>
-</div>
-
-<div class="modal" id="task-modal" hidden>
-  <div class="modal-backdrop"></div>
-  <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
-    <header class="modal-head">
-      <h2 id="task-modal-title">新建任务</h2>
-      <button class="btn small ghost" id="task-modal-close" type="button">关闭</button>
-    </header>
-    <form class="task-form" id="task-form">
-      <div class="field">
-        <label class="label" for="tf-name">名称</label>
-        <input id="tf-name" type="text" maxlength="60" required autocomplete="off" placeholder="例如：香港延迟">
-      </div>
-      <div class="field">
-        <label class="label" for="tf-type">类型 <span class="tip" tabindex="0" data-tip="延迟测试（CDN）测 Cloudflare 边缘节点的 TLS 握手延迟；测速（CDN）会下载数据；延迟测试（中转）只测本机到中转 IP/域名的 TCP 建连耗时，不代表中转回源线路。">!</span></label>
-        <select id="tf-type">
-          <option value="latency">延迟测试（CDN）</option>
-          <option value="speed">测速（CDN）</option>
-          <option value="relay">延迟测试（中转）</option>
-        </select>
-      </div>
-      <div class="field">
-        <label class="label" for="tf-mode">调度方式 <span class="tip" tabindex="0" data-tip="固定间隔按上次执行时间计算；Cron 按 5 段表达式在整点触发。">!</span></label>
-        <select id="tf-mode">
-          <option value="interval">固定间隔</option>
-          <option value="cron">Cron 表达式</option>
-        </select>
-      </div>
-      <div class="field mode-field" data-mode="interval">
-        <label class="label" for="tf-interval">间隔 (分钟)</label>
-        <input id="tf-interval" type="number" min="1" max="10080" value="60" required>
-      </div>
-      <div class="field mode-field" data-mode="cron">
-        <label class="label" for="tf-cron">Cron 表达式 <span class="tip" tabindex="0" data-tip="5 段格式：分 时 日 月 周，使用本地时区。例如 0 * * * * 表示每小时整点。">!</span></label>
-        <input id="tf-cron" type="text" placeholder="0 * * * *" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="field">
-        <label class="label" for="tf-concurrency">并发数 <span class="tip" tabindex="0" data-tip="同时探测的节点数量。调大更快，但更占连接数与带宽。">!</span></label>
-        <input id="tf-concurrency" type="number" min="1" max="256" value="16" required>
-      </div>
-      <div class="field">
-        <label class="label" for="tf-timeout">单节点超时 (秒) <span class="tip" tabindex="0" data-tip="单个节点探测的最长等待时间，超过判定为超时，不占每轮名额。">!</span></label>
-        <input id="tf-timeout" type="number" min="1" max="60" value="6" required>
-      </div>
-      <div class="field">
-        <label class="label" for="tf-limit">每轮上限 <span class="tip" tabindex="0" data-tip="每轮最多计入多少个有效测试，优先测试最久没有测过的节点。">!</span></label>
-        <input id="tf-limit" type="number" min="1" max="100000" value="800" required>
-      </div>
-      <div class="field">
-        <label class="label" for="tf-min-per-region">每地区保底 <span class="tip" tabindex="0" data-tip="每个地区本轮至少计入多少个节点；小地区按实际可测候选数封顶，剩余名额在还有候选的地区之间均衡分配。0 表示不设保底。">!</span></label>
-        <input id="tf-min-per-region" type="number" min="0" max="100000" value="0">
-      </div>
-      <div class="field field-switch">
-        <span class="label">随机抽取 <span class="tip" tabindex="0" data-tip="从符合条件的候选中随机挑选本轮要测的节点，而不是优先挑最久没测过的。">!</span></span>
-        <label class="switchwrap"><input type="checkbox" class="switch" id="tf-randomize"><span>随机挑选节点</span></label>
-      </div>
-      <div class="field speed-only">
-        <label class="label" for="tf-bytes">测速流量 (KB) <span class="tip" tabindex="0" data-tip="每个节点下载的数据量。越大结果越稳定，整轮耗时也越长。">!</span></label>
-        <input id="tf-bytes" type="number" min="64" max="48828" value="977" required>
-      </div>
-      <div class="field speed-only">
-        <label class="label" for="tf-max-latency">延迟上限 (ms) <span class="tip" tabindex="0" data-tip="只测延迟不高于该值的节点；0 表示不限。依赖已有的延迟测试结果。">!</span></label>
-        <input id="tf-max-latency" type="number" min="0" max="60000" value="0">
-      </div>
-      <div class="field field-switch speed-only">
-        <span class="label">延迟前置 <span class="tip" tabindex="0" data-tip="打开后只测延迟测试通过的节点，避免对不通的节点浪费测速流量。">!</span></span>
-        <label class="switchwrap"><input type="checkbox" class="switch" id="tf-require-latency"><span>仅测延迟通过的节点</span></label>
-      </div>
-      <div class="field field-switch">
-        <span class="label">代理 <span class="tip" tabindex="0" data-tip="执行本任务时使用代理设置中的代理地址。">!</span></span>
-        <label class="switchwrap"><input type="checkbox" class="switch" id="tf-proxy"><span>执行时走代理</span></label>
-      </div>
-      <div class="field field-wide">
-        <div class="card-head">
-          <span class="label">地区 <span class="tip" tabindex="0" data-tip="只测试勾选地区的候选节点；不选表示全部地区。CDN 任务只测边缘节点，中转任务只测中转节点。">!</span></span>
-          <input class="region-search" id="tf-region-search" type="search" placeholder="搜索地区" aria-label="搜索地区" autocomplete="off">
-        </div>
-        <div class="region-grid task-region-grid" id="tf-regions"></div>
-      </div>
-      <div class="field field-wide task-form-actions">
-        <button class="btn primary" type="submit" id="tf-submit">保存任务</button>
-      </div>
-    </form>
   </div>
 </div>
 

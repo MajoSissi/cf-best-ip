@@ -773,29 +773,15 @@ td .src { color: var(--muted); max-width: 220px; overflow: hidden; text-overflow
 .modal-body .label { margin-bottom: 6px; }
 .modal .preview { margin-top: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
 
-/* task form modal */
-.task-form {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 14px;
-  overflow-y: auto;
-  min-height: 0;
-  flex: 1 1 auto;
-  overscroll-behavior: contain;
-  padding-right: 4px;
-}
-.task-form .field-wide { grid-column: 1 / -1; }
-.task-form .task-form-actions { display: flex; justify-content: flex-end; }
-.task-form .task-form-actions .btn { min-width: 120px; }
-.task-region-grid { max-height: 190px; overflow: auto; padding-right: 2px; }
+/* task editor */
+.task-region-grid { max-height: 230px; overflow: auto; padding-right: 2px; }
 
 /* scrollbars */
-.modal-body, .task-form, .task-region-grid, .modal .preview, .table-wrap, pre, textarea {
+.modal-body, .task-region-grid, .modal .preview, .table-wrap, pre, textarea {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
-.modal-body::-webkit-scrollbar, .task-form::-webkit-scrollbar,
+.modal-body::-webkit-scrollbar,
 .task-region-grid::-webkit-scrollbar, .modal .preview::-webkit-scrollbar,
 .table-wrap::-webkit-scrollbar, pre::-webkit-scrollbar, textarea::-webkit-scrollbar {
   width: 8px;
@@ -842,12 +828,10 @@ pre::-webkit-scrollbar-thumb, .table-wrap::-webkit-scrollbar-thumb, textarea::-w
   .src-head-row { display: none; }
   .src-row { grid-template-columns: 1fr; gap: 8px; }
   .src-ops { justify-content: flex-start; }
-  .task-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 620px) {
   .form-grid { grid-template-columns: 1fr; }
   .url-row { flex-direction: column; }
-  .task-form { grid-template-columns: 1fr; }
   .task-row { flex-direction: column; }
   .task-side { justify-content: flex-start; }
   .add-src .field, .add-src .field-grow, .add-src .field-narrow { flex: 1 1 100%; }
