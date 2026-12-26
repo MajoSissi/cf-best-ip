@@ -25,7 +25,7 @@ type Store struct {
 	sources    []model.Source
 	candidates []model.Candidate
 	results    []model.Result
-	presets    []model.SubPreset
+	subs       []model.Subscription
 	tasks      []model.Task
 	state      model.State
 }
@@ -67,7 +67,7 @@ func Open(dir string) (*Store, error) {
 	if err := s.readFile("state.json", &s.state); err != nil {
 		return nil, err
 	}
-	if err := s.readFile("presets.json", &s.presets); err != nil {
+	if err := s.readFile("subs.json", &s.subs); err != nil {
 		return nil, err
 	}
 	if err := s.readFile("tasks.json", &s.tasks); err != nil {
@@ -433,21 +433,21 @@ func (s *Store) UpdateState(fn func(*model.State)) error {
 	return s.writeFile("state.json", s.state)
 }
 
-// Presets returns a copy of the saved subscription presets, oldest first.
-func (s *Store) Presets() []model.SubPreset {
+// Subs returns a copy of the saved subscriptions, oldest first.
+func (s *Store) Subs() []model.Subscription {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]model.SubPreset, len(s.presets))
-	copy(out, s.presets)
+	out := make([]model.Subscription, len(s.subs))
+	copy(out, s.subs)
 	return out
 }
 
-// SetPresets replaces the saved subscription presets.
-func (s *Store) SetPresets(list []model.SubPreset) error {
+// SetSubs replaces the saved subscriptions.
+func (s *Store) SetSubs(list []model.Subscription) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.presets = list
-	return s.writeFile("presets.json", s.presets)
+	s.subs = list
+	return s.writeFile("subs.json", s.subs)
 }
 
 // Tasks returns a copy of the configured test tasks.

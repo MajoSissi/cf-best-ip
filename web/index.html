@@ -47,35 +47,39 @@
 
     <!-- 订阅 -->
     <section class="view on" data-view="sub">
-      <div class="card preset-card">
+      <div id="sub-list-view">
+        <div class="card">
+          <div class="card-head">
+            <h2>订阅列表</h2>
+            <button class="btn primary small" id="btn-new-sub" type="button">新建订阅</button>
+          </div>
+          <p class="hint">每个订阅有唯一的固定链接 <code>/sub/{id}</code>；修改名称或配置后链接不变，客户端无需换链接。</p>
+          <div class="sub-list" id="sub-list"></div>
+        </div>
+      </div>
+
+      <div id="sub-editor-view" hidden>
+      <div class="card">
         <div class="card-head">
-          <h2>预设</h2>
-          <span class="tip" tabindex="0" data-tip="把当前全部订阅参数保存为一组命名预设，之后可一键载入、覆盖或复制对应订阅链接。">!</span>
+          <h2 id="sub-editor-title">新建订阅</h2>
+          <button class="btn small ghost" id="btn-sub-back" type="button">返回列表</button>
         </div>
-        <div class="preset-controls">
-          <select id="preset-select" aria-label="选择预设">
-            <option value="">选择预设…</option>
-          </select>
-          <button class="btn small ghost" id="btn-preset-load" type="button">载入</button>
-          <button class="btn small ghost" id="btn-preset-copy" type="button">复制链接</button>
-          <button class="btn small ghost" id="btn-preset-overwrite" type="button">覆盖</button>
-          <button class="btn small ghost" id="btn-preset-rename" type="button">重命名</button>
-          <button class="btn small ghost danger" id="btn-preset-del" type="button">删除</button>
-        </div>
-        <div class="preset-save">
-          <input id="preset-name" type="text" maxlength="60" placeholder="新预设名称（保存当前参数）" autocomplete="off">
-          <button class="btn" id="btn-save-preset" type="button">保存当前参数</button>
+        <div class="form-grid">
+          <div class="field field-wide">
+            <label class="label" for="sub-name">名称 <span class="tip" tabindex="0" data-tip="仅作备注显示，不参与订阅内容，也不影响链接。">!</span></label>
+            <input id="sub-name" type="text" maxlength="60" placeholder="例如：香港延迟（可留空）" autocomplete="off">
+          </div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-head">
           <h2>节点类型</h2>
-          <span class="tip" tabindex="0" data-tip="CDN 优选：经过本机延迟/测速的 Cloudflare 边缘 IP。中转：ProxyIP 回退地址，不做本机探测，只用配额控制数量。">!</span>
+          <span class="tip" tabindex="0" data-tip="CDN：经过本机延迟 / 测速的 Cloudflare 边缘 IP。中转：ProxyIP 回退地址，配额独立，可选做本机 TCP 延迟测试。">!</span>
         </div>
         <div class="seg" id="sub-type" role="group" aria-label="节点类型">
-          <button class="seg-item on" type="button" data-type="cdn">CDN 优选</button>
-          <button class="seg-item" type="button" data-type="relay">中转 ProxyIP</button>
+          <button class="seg-item on" type="button" data-type="cdn">CDN</button>
+          <button class="seg-item" type="button" data-type="relay">中转</button>
           <button class="seg-item" type="button" data-type="all">两者都输出</button>
         </div>
         <p class="note" id="sub-type-note"></p>
@@ -92,7 +96,7 @@
       </div>
 
       <div class="card" id="sub-cdn-card">
-        <div class="card-head"><h2>CDN 优选条件</h2></div>
+        <div class="card-head"><h2>CDN 条件</h2></div>
         <div class="form-grid" id="sub-cdn-fields">
           <div class="field">
             <label class="label" for="sub-cdn-n">每地区数量 <span class="tip" tabindex="0" data-tip="每个地区输出的 CDN 节点数量；也可只填下方地区单独覆盖。两者至少填一个。">!</span></label>
@@ -121,29 +125,10 @@
               <option value="latency">延迟优先</option>
             </select>
           </div>
-          <div class="field">
-            <label class="label" for="sub-fmt">备注格式 <span class="tip" tabindex="0" data-tip="自定义节点备注，可用下方变量替换；留空使用默认“地区 代码 序号”。">!</span></label>
-            <input id="sub-fmt" type="text" placeholder="地区 代码 序号" autocomplete="off">
-          </div>
-          <div class="field field-full">
-            <span class="label">运营商 <span class="tip" tabindex="0" data-tip="只输出带有所选运营商标签的节点；不选表示不限。">!</span></span>
-            <div class="chips" id="carrier-chips">
-              <button class="chip on" type="button" data-carrier="">不限</button>
-              <button class="chip" type="button" data-carrier="移动">移动</button>
-              <button class="chip" type="button" data-carrier="电信">电信</button>
-              <button class="chip" type="button" data-carrier="联通">联通</button>
-              <button class="chip" type="button" data-carrier="广电">广电</button>
-            </div>
-          </div>
           <div class="field field-switch">
             <span class="label">IPv6 <span class="tip" tabindex="0" data-tip="勾选后只输出 IPv6 节点。">!</span></span>
             <label class="switchwrap"><input type="checkbox" class="switch" id="sub-v6"><span>仅输出 IPv6</span></label>
           </div>
-          <div class="field field-switch">
-            <span class="label">随机排序 <span class="tip" tabindex="0" data-tip="每次请求订阅时重新打乱输出顺序。">!</span></span>
-            <label class="switchwrap"><input type="checkbox" class="switch" id="sub-random"><span>每次请求重新打乱</span></label>
-          </div>
-          <p class="hint field-full">备注变量：{地区} {代码} {序号} {延迟} {网速} {运营商} {来源} {端口} {日期} {标签} {旗帜}</p>
         </div>
       </div>
 
@@ -155,7 +140,7 @@
             <input id="sub-relay-n" type="number" min="0" max="1000" placeholder="按地区默认">
           </div>
           <div class="field">
-            <label class="label" for="sub-relay-ms">本机延迟上限 (ms) <span class="tip" tabindex="0" data-tip="只保留本机到中转 TCP 延迟不高于该值的节点；留空表示不限。这不是到 Cloudflare 的线路延迟。">!</span></label>
+            <label class="label" for="sub-relay-ms">延迟上限 (ms) <span class="tip" tabindex="0" data-tip="只保留本机到中转 TCP 延迟不高于该值的节点；留空表示不限。这不是到 Cloudflare 的线路延迟。">!</span></label>
             <input id="sub-relay-ms" type="number" min="0" placeholder="不限">
           </div>
           <div class="field">
@@ -166,18 +151,58 @@
               <option value="tls">TLS 常用端口</option>
             </select>
           </div>
+          <div class="field">
+            <label class="label" for="sub-relay-sort">优选优先级 <span class="tip" tabindex="0" data-tip="延迟优先按本机 TCP 延迟从低到高，已测通的中转排在前面；按来源顺序保持原始顺序。">!</span></label>
+            <select id="sub-relay-sort">
+              <option value="latency">延迟优先</option>
+              <option value="source">按来源顺序</option>
+            </select>
+          </div>
           <p class="hint field-full" id="sub-relay-note">中转延迟 = 本机 TCP 建连耗时，仅代表本地可达性，不代表中转回源到 Cloudflare 的线路质量。</p>
         </div>
       </div>
 
+      <div class="card" id="sub-output-card">
+        <div class="card-head"><h2>备注</h2></div>
+        <div class="form-grid">
+          <div class="field field-wide">
+            <label class="label" for="sub-fmt">备注格式 <span class="tip" tabindex="0" data-tip="自定义节点备注，可用下方变量替换；留空使用默认“地区 代码 序号”。">!</span></label>
+            <input id="sub-fmt" type="text" placeholder="地区 代码 序号" autocomplete="off">
+          </div>
+          <div class="field field-full">
+            <span class="label">插入变量 <span class="tip" tabindex="0" data-tip="点击变量插入到备注格式的光标位置；变量为空时该段自动留空。">!</span></span>
+            <div class="chips var-chips" id="fmt-vars">
+              <button class="chip" type="button" data-var="{地区}">地区</button>
+              <button class="chip" type="button" data-var="{代码}">代码</button>
+              <button class="chip" type="button" data-var="{序号}">序号</button>
+              <button class="chip" type="button" data-var="{延迟}">延迟</button>
+              <button class="chip" type="button" data-var="{网速}">网速</button>
+              <button class="chip" type="button" data-var="{运营商}">运营商</button>
+              <button class="chip" type="button" data-var="{来源}">来源</button>
+              <button class="chip" type="button" data-var="{端口}">端口</button>
+              <button class="chip" type="button" data-var="{日期}">日期</button>
+              <button class="chip" type="button" data-var="{标签}">标签</button>
+              <button class="chip" type="button" data-var="{旗帜}">旗帜</button>
+              <button class="chip" type="button" data-var=" " title="空格">空格</button>
+            </div>
+          </div>
+          <p class="hint field-full">留空使用默认“地区 代码 序号”；连续空格会被压缩，[ ] 会被移除。</p>
+        </div>
+      </div>
+
       <div class="card">
-        <div class="card-head"><h2>订阅链接</h2></div>
+        <div class="card-head"><h2>订阅链接与预览</h2></div>
         <div class="url-row">
-          <code id="sub-url"></code>
+          <code id="sub-url">保存后生成固定链接</code>
           <button class="btn primary" id="btn-copy" type="button">复制</button>
         </div>
-        <div class="url-meta"><span id="sub-count">–</span><a id="open-sub" href="/sub" target="_blank" rel="noopener">打开订阅</a></div>
+        <div class="url-meta"><span id="sub-count">–</span><a id="open-sub" href="#" target="_blank" rel="noopener" hidden>打开订阅</a></div>
         <pre class="preview" id="sub-preview"></pre>
+        <div class="sub-actions">
+          <button class="btn primary" id="btn-sub-save" type="button">保存订阅</button>
+          <button class="btn ghost" id="btn-sub-cancel" type="button">取消</button>
+        </div>
+      </div>
       </div>
 
     </section>
@@ -204,8 +229,8 @@
           <span class="label">类型</span>
           <div class="chips" id="res-type">
             <button class="chip on" type="button" data-type="">全部</button>
-            <button class="chip" type="button" data-type="cdn">CDN 优选</button>
-            <button class="chip" type="button" data-type="relay">中转 ProxyIP</button>
+            <button class="chip" type="button" data-type="cdn">CDN</button>
+            <button class="chip" type="button" data-type="relay">中转</button>
           </div>
         </div>
         <div class="filter-row">
@@ -466,11 +491,11 @@
         <input id="tf-name" type="text" maxlength="60" required autocomplete="off" placeholder="例如：香港延迟">
       </div>
       <div class="field">
-        <label class="label" for="tf-type">类型 <span class="tip" tabindex="0" data-tip="延迟测试只测 Cloudflare 边缘节点的 TLS 握手延迟；测速会下载数据；中转延迟测试只测本机到中转 IP/域名的 TCP 建连耗时，不代表中转回源线路。">!</span></label>
+        <label class="label" for="tf-type">类型 <span class="tip" tabindex="0" data-tip="延迟测试（CDN）测 Cloudflare 边缘节点的 TLS 握手延迟；测速（CDN）会下载数据；延迟测试（中转）只测本机到中转 IP/域名的 TCP 建连耗时，不代表中转回源线路。">!</span></label>
         <select id="tf-type">
           <option value="latency">延迟测试（CDN）</option>
           <option value="speed">测速（CDN）</option>
-          <option value="relay">中转延迟测试</option>
+          <option value="relay">延迟测试（中转）</option>
         </select>
       </div>
       <div class="field">

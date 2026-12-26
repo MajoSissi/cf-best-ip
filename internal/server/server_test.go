@@ -39,16 +39,50 @@ func newTestServer(t *testing.T) (*httptest.Server, *store.Store) {
 	return srv, st
 }
 
-func TestSubEndpoint(t *testing.T) {
-	srv, _ := newTestServer(t)
-
-	resp, err := http.Get(srv.URL + "/sub?regions=HK&cdnN=1")
+func postJSON(t *testing.T, url, method, payload string) (*http.Response, bytes.Buffer) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, strings.NewReader(payload))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var b bytes.Buffer
 	_, _ = b.ReadFrom(resp.Body)
+	_ = resp.Body.Close()
+	return resp, b
+}
+
+func createSub(t *testing.T, srv *httptest.Server, payload string) model.Subscription {
+	t.Helper()
+	resp, b := postJSON(t, srv.URL+"/api/subs", http.MethodPost, payload)
+	if resp.StatusCode != 200 {
+		t.Fatalf("create sub status=%d body=%s", resp.StatusCode, b.String())
+	}
+	var out model.Subscription
+	if err := json.Unmarshal(b.Bytes(), &out); err != nil {
+		t.Fatalf("decode sub: %v", err)
+	}
+	if out.ID == "" {
+		t.Fatalf("empty id: %s", b.String())
+	}
+	return out
+}
+
+func TestSubEndpoint(t *testing.T) {
+	srv, _ := newTestServer(t)
+	created := createSub(t, srv, `{"name":"hk","type":"cdn","regions":["HK"],"cdnN":1}`)
+
+	resp, err := http.Get(srv.URL + "/sub/" + created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	_, _ = b.ReadFrom(resp.Body)
+	_ = resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
@@ -60,51 +94,75 @@ func TestSubEndpoint(t *testing.T) {
 		t.Errorf("content-type = %q", ct)
 	}
 
-	resp2, err := http.Get(srv.URL + "/sub?cdnN=abc")
+	// Editing keeps the same stable ID and URL.
+	updResp, ub := postJSON(t, srv.URL+"/api/subs/"+created.ID, http.MethodPut, `{"name":"jp","type":"cdn","regions":["JP"],"cdnN":1}`)
+	if updResp.StatusCode != 200 {
+		t.Fatalf("update status=%d body=%s", updResp.StatusCode, ub.String())
+	}
+	var updated model.Subscription
+	if err := json.Unmarshal(ub.Bytes(), &updated); err != nil || updated.ID != created.ID {
+		t.Fatalf("id changed: %+v %v", updated, err)
+	}
+	resp2, err := http.Get(srv.URL + "/sub/" + created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp2.Body.Close()
 	b.Reset()
 	_, _ = b.ReadFrom(resp2.Body)
-	if resp2.StatusCode != 400 || !strings.Contains(b.String(), "cdnN") {
-		t.Errorf("bad param: status=%d body=%q", resp2.StatusCode, b.String())
+	_ = resp2.Body.Close()
+	if !strings.Contains(b.String(), "2.2.2.2") || strings.Contains(b.String(), "1.1.1.1") {
+		t.Errorf("updated body: %q", b.String())
 	}
 
-	resp3, err := http.Get(srv.URL + "/sub?regions=HK")
+	// Invalid config is rejected on create.
+	bad, badBody := postJSON(t, srv.URL+"/api/subs", http.MethodPost, `{"type":"cdn"}`)
+	if bad.StatusCode != 400 || !strings.Contains(badBody.String(), "cdnN") {
+		t.Errorf("bad config: status=%d body=%q", bad.StatusCode, badBody.String())
+	}
+	// Unknown ID returns 404.
+	nf, err := http.Get(srv.URL + "/sub/nope")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp3.Body.Close()
-	b.Reset()
-	_, _ = b.ReadFrom(resp3.Body)
-	if resp3.StatusCode != 400 || !strings.Contains(b.String(), "cdnN") {
-		t.Errorf("missing cdnN: status=%d body=%q", resp3.StatusCode, b.String())
+	_ = nf.Body.Close()
+	if nf.StatusCode != 404 {
+		t.Errorf("unknown id status = %d", nf.StatusCode)
 	}
 }
 
 func TestSubSortPriority(t *testing.T) {
 	srv, _ := newTestServer(t)
-	resp, err := http.Get(srv.URL + "/sub?regions=HK&cdnN=1&cdnSort=latency")
+	created := createSub(t, srv, `{"type":"cdn","regions":["HK"],"cdnN":1,"cdnSort":"latency"}`)
+	resp, err := http.Get(srv.URL + "/sub/" + created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
 	var b bytes.Buffer
 	_, _ = b.ReadFrom(resp.Body)
+	_ = resp.Body.Close()
 	if !strings.Contains(b.String(), "1.1.1.1") {
 		t.Errorf("latency priority body = %q", b.String())
 	}
 	if got := resp.Header.Get("profile-update-interval"); got != "" {
 		t.Errorf("profile-update-interval should be absent, got %q", got)
 	}
-	resp2, err := http.Get(srv.URL + "/sub?cdnSort=bad&cdnN=1")
-	if err != nil {
-		t.Fatal(err)
+	bad, _ := postJSON(t, srv.URL+"/api/subs", http.MethodPost, `{"type":"cdn","cdnN":1,"cdnSort":"bad"}`)
+	if bad.StatusCode != 400 {
+		t.Errorf("bad sort status = %d", bad.StatusCode)
 	}
-	defer resp2.Body.Close()
-	if resp2.StatusCode != 400 {
-		t.Errorf("bad sort status = %d", resp2.StatusCode)
+}
+
+func TestSubPreviewPOST(t *testing.T) {
+	srv, _ := newTestServer(t)
+	resp, b := postJSON(t, srv.URL+"/api/sub/preview", http.MethodPost, `{"type":"cdn","regions":["HK"],"cdnN":1}`)
+	if resp.StatusCode != 200 {
+		t.Fatalf("preview status=%d body=%s", resp.StatusCode, b.String())
+	}
+	var out struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(b.Bytes(), &out); err != nil || out.Total != 1 {
+		t.Errorf("preview = %s (%v)", b.String(), err)
 	}
 }
 

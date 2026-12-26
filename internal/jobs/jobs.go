@@ -713,12 +713,12 @@ func (m *Manager) runTask(ctx context.Context, task model.Task) error {
 		opt.Bytes = task.Bytes
 	}
 
-	kind := "延迟测试"
+	kind := "延迟测试（CDN）"
 	switch task.Type {
 	case model.TaskSpeed:
-		kind = "测速"
+		kind = "测速（CDN）"
 	case model.TaskRelay:
-		kind = "中转延迟测试"
+		kind = "延迟测试（中转）"
 	}
 	limit := task.Limit
 	if limit < 1 {

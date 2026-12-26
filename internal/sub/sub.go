@@ -4,7 +4,6 @@ package sub
 import (
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"net/url"
 	"sort"
 	"strconv"
@@ -25,14 +24,12 @@ const (
 
 // Query parameters are symmetric between the two node classes:
 //
-//	cdnN / cdnRn / cdnMs / cdnMbps / cdnPorts / cdnSort / cdnCarrier
-//	relayN / relayRn / relayMs / relayPorts
+//	cdnN / cdnRn / cdnMs / cdnMbps / cdnPorts / cdnSort
+//	relayN / relayRn / relayMs / relayPorts / relaySort
 //
 // The suffix always means the same thing; the prefix selects the class.
 
 var tlsPorts = map[int]bool{443: true, 8443: true, 2053: true, 2083: true, 2087: true, 2096: true}
-
-var carriers = map[string]bool{"移动": true, "电信": true, "联通": true, "广电": true}
 
 // Params are parsed subscription query parameters.
 type Params struct {
@@ -46,7 +43,6 @@ type Params struct {
 	HasCDNMaxMs   bool
 	CDNMinMbps    float64
 	HasCDNMinMbps bool
-	CDNCarriers   map[string]bool
 	CDNPorts      string
 	CDNSort       string // "speed" (default) or "latency"
 
@@ -55,8 +51,8 @@ type Params struct {
 	RelayMaxMs     float64
 	HasRelayMaxMs  bool
 	RelayPorts     string
+	RelaySort      string // "latency" (default) or "source"
 
-	Random bool
 	IPv6   bool
 	Fmt    string
 	HasFmt bool
@@ -185,10 +181,10 @@ func Parse(q url.Values) (Params, error) {
 		AllRegions:     true,
 		CDNPerRegion:   map[string]int{},
 		RelayPerRegion: map[string]int{},
-		CDNCarriers:    map[string]bool{},
 		CDNPorts:       "all",
 		RelayPorts:     "all",
 		CDNSort:        "speed",
+		RelaySort:      "latency",
 	}
 
 	if raw := strings.ToLower(strings.TrimSpace(q.Get("type"))); raw != "" {
@@ -276,18 +272,6 @@ func Parse(q url.Values) (Params, error) {
 		return p, err
 	}
 
-	if raw := strings.TrimSpace(q.Get("cdnCarrier")); raw != "" {
-		for _, token := range strings.Split(raw, ",") {
-			token = strings.TrimSpace(token)
-			if token == "" {
-				continue
-			}
-			if !carriers[token] {
-				return p, errors.New("cdnCarrier")
-			}
-			p.CDNCarriers[token] = true
-		}
-	}
 	if raw := strings.TrimSpace(q.Get("cdnSort")); raw != "" {
 		switch raw {
 		case "speed", "latency":
@@ -296,11 +280,13 @@ func Parse(q url.Values) (Params, error) {
 			return p, errors.New("cdnSort")
 		}
 	}
-	if raw := strings.TrimSpace(q.Get("mode")); raw != "" {
-		if raw != "random" {
-			return p, errors.New("mode")
+	if raw := strings.TrimSpace(q.Get("relaySort")); raw != "" {
+		switch raw {
+		case "latency", "source":
+			p.RelaySort = raw
+		default:
+			return p, errors.New("relaySort")
 		}
-		p.Random = true
 	}
 	if raw := strings.TrimSpace(q.Get("stack")); raw != "" {
 		if raw != "6" {
@@ -325,6 +311,74 @@ func regionCode(cc string) bool {
 		return false
 	}
 	return region.Valid(cc) || cc == "SW"
+}
+
+// ConfigValues turns a saved subscription config into query values that Parse
+// accepts. It is the single translation layer between storage and validation.
+func ConfigValues(c model.SubConfig) url.Values {
+	q := url.Values{}
+	if c.Type != "" {
+		q.Set("type", c.Type)
+	}
+	if len(c.Regions) > 0 {
+		q.Set("regions", strings.Join(c.Regions, ","))
+	}
+	if c.CDNN > 0 {
+		q.Set("cdnN", strconv.Itoa(c.CDNN))
+	}
+	if s := perRegionString(c.CDNPerRegion); s != "" {
+		q.Set("cdnRn", s)
+	}
+	if c.CDNMs != nil {
+		q.Set("cdnMs", strconv.FormatFloat(*c.CDNMs, 'f', -1, 64))
+	}
+	if c.CDNMbps != nil {
+		q.Set("cdnMbps", strconv.FormatFloat(*c.CDNMbps, 'f', -1, 64))
+	}
+	if c.CDNPorts != "" {
+		q.Set("cdnPorts", c.CDNPorts)
+	}
+	if c.CDNSort != "" {
+		q.Set("cdnSort", c.CDNSort)
+	}
+	if c.RelayN > 0 {
+		q.Set("relayN", strconv.Itoa(c.RelayN))
+	}
+	if s := perRegionString(c.RelayPerRegion); s != "" {
+		q.Set("relayRn", s)
+	}
+	if c.RelayMs != nil {
+		q.Set("relayMs", strconv.FormatFloat(*c.RelayMs, 'f', -1, 64))
+	}
+	if c.RelayPorts != "" {
+		q.Set("relayPorts", c.RelayPorts)
+	}
+	if c.RelaySort != "" {
+		q.Set("relaySort", c.RelaySort)
+	}
+	if c.IPv6 {
+		q.Set("stack", "6")
+	}
+	if c.Fmt != "" {
+		q.Set("fmt", c.Fmt)
+	}
+	return q
+}
+
+func perRegionString(m map[string]int) string {
+	if len(m) == 0 {
+		return ""
+	}
+	codes := make([]string, 0, len(m))
+	for cc := range m {
+		codes = append(codes, strings.ToUpper(cc))
+	}
+	sort.Strings(codes)
+	parts := make([]string, 0, len(codes))
+	for _, cc := range codes {
+		parts = append(parts, cc+"."+strconv.Itoa(m[cc]))
+	}
+	return strings.Join(parts, ",")
 }
 
 const (
@@ -394,7 +448,10 @@ func sortCDN(list []model.Result, priority string) {
 	})
 }
 
-func sortRelay(list []model.Result) {
+func sortRelay(list []model.Result, priority string) {
+	if priority != "latency" {
+		return
+	}
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]
 		if a.HasRelay() != b.HasRelay() {
@@ -408,7 +465,7 @@ func sortRelay(list []model.Result) {
 }
 
 // render groups nodes by region and applies the per-region quota.
-func render(list []model.Result, p Params, n int, per map[string]int, rng *rand.Rand) []string {
+func render(list []model.Result, p Params, n int, per map[string]int) []string {
 	groups := map[string][]model.Result{}
 	for _, r := range list {
 		cc := strings.ToUpper(r.Region)
@@ -429,9 +486,6 @@ func render(list []model.Result, p Params, n int, per map[string]int, rng *rand.
 	out := make([]string, 0, len(codes)*n)
 	for _, cc := range codes {
 		group := groups[cc]
-		if p.Random {
-			rng.Shuffle(len(group), func(i, j int) { group[i], group[j] = group[j], group[i] })
-		}
 		limit := n
 		if v, ok := per[cc]; ok {
 			limit = v
@@ -451,9 +505,7 @@ func render(list []model.Result, p Params, n int, per map[string]int, rng *rand.
 }
 
 // BuildParts filters and formats results into separate CDN and relay groups.
-func BuildParts(results []model.Result, p Params, nowSeed int64) (cdn, relay []string) {
-	rng := rand.New(rand.NewPCG(uint64(nowSeed), uint64(nowSeed)>>32))
-
+func BuildParts(results []model.Result, p Params) (cdn, relay []string) {
 	if p.Type != TypeRelay {
 		list := make([]model.Result, 0, len(results))
 		for _, r := range results {
@@ -469,13 +521,10 @@ func BuildParts(results []model.Result, p Params, nowSeed int64) (cdn, relay []s
 			if p.HasCDNMinMbps && (!r.HasSpeed() || r.SpeedMbps < p.CDNMinMbps) {
 				continue
 			}
-			if len(p.CDNCarriers) > 0 && r.Carrier != "" && !p.CDNCarriers[r.Carrier] {
-				continue
-			}
 			list = append(list, r)
 		}
 		sortCDN(list, p.CDNSort)
-		cdn = render(list, p, p.CDNN, p.CDNPerRegion, rng)
+		cdn = render(list, p, p.CDNN, p.CDNPerRegion)
 	}
 
 	if p.Type != TypeCDN {
@@ -495,18 +544,15 @@ func BuildParts(results []model.Result, p Params, nowSeed int64) (cdn, relay []s
 			}
 			list = append(list, r)
 		}
-		sortRelay(list)
-		if p.Random {
-			rng.Shuffle(len(list), func(i, j int) { list[i], list[j] = list[j], list[i] })
-		}
-		relay = render(list, p, p.RelayN, p.RelayPerRegion, rng)
+		sortRelay(list, p.RelaySort)
+		relay = render(list, p, p.RelayN, p.RelayPerRegion)
 	}
 	return cdn, relay
 }
 
 // Build filters and formats results into one subscription line list.
-func Build(results []model.Result, p Params, nowSeed int64) []string {
-	cdn, relay := BuildParts(results, p, nowSeed)
+func Build(results []model.Result, p Params) []string {
+	cdn, relay := BuildParts(results, p)
 	return append(cdn, relay...)
 }
 

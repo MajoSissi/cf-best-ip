@@ -5,12 +5,12 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
 	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,8 +54,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/sources/batch", s.handleSourcesBatch)
 	mux.HandleFunc("/api/sources/", s.handleSourceItem)
 	mux.HandleFunc("/api/sources/preview", s.handleSourcePreview)
-	mux.HandleFunc("/api/presets", s.handlePresets)
-	mux.HandleFunc("/api/presets/", s.handlePresetItem)
+	mux.HandleFunc("/api/subs", s.handleSubs)
+	mux.HandleFunc("/api/subs/", s.handleSubItem)
 	mux.HandleFunc("/api/latency", s.handleLatency)
 	mux.HandleFunc("/api/speed", s.handleSpeed)
 	mux.HandleFunc("/api/refresh", s.handleRefresh)
@@ -65,9 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/stop", s.handleStop)
 	mux.HandleFunc("/api/proxy/test", s.handleProxyTest)
 	mux.HandleFunc("/api/sub/preview", s.handleSubPreview)
-	subHandler := s.handleSub
-	mux.HandleFunc("/sub", subHandler)
-	mux.HandleFunc("/sub.txt", subHandler)
+	mux.HandleFunc("/sub/", s.handleSub)
 	mux.Handle("/", s.staticHandler())
 	return logRequests(mux)
 }
@@ -901,108 +899,99 @@ func (s *Server) handleSourcePreview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handlePresets(w http.ResponseWriter, r *http.Request) {
+type subPayload struct {
+	Name string `json:"name"`
+	model.SubConfig
+}
+
+func normalizeSubPayload(in *subPayload) error {
+	in.Name = strings.TrimSpace(in.Name)
+	if len([]rune(in.Name)) > 60 {
+		return errors.New("名称不能超过 60 个字符")
+	}
+	if len([]rune(in.Fmt)) > 300 {
+		in.Fmt = string([]rune(in.Fmt)[:300])
+	}
+	if _, err := sub.Parse(sub.ConfigValues(in.SubConfig)); err != nil {
+		return errors.New(sub.ErrLine(err.Error()))
+	}
+	return nil
+}
+
+func (s *Server) handleSubs(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, s.st.Presets())
+		writeJSON(w, http.StatusOK, s.st.Subs())
 	case http.MethodPost:
-		var in struct {
-			Name  string `json:"name"`
-			Query string `json:"query"`
-		}
+		var in subPayload
 		if err := decodeJSON(r, &in); err != nil {
 			writeErr(w, http.StatusBadRequest, "请求格式错误")
 			return
 		}
-		in.Name = strings.TrimSpace(in.Name)
-		in.Query = strings.TrimPrefix(strings.TrimSpace(in.Query), "?")
-		if in.Name == "" {
-			writeErr(w, http.StatusBadRequest, "请填写名称")
+		if err := normalizeSubPayload(&in); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if len([]rune(in.Name)) > 60 {
-			writeErr(w, http.StatusBadRequest, "名称过长")
-			return
+		list := s.st.Subs()
+		now := time.Now()
+		item := model.Subscription{
+			ID:        nextSubID(list),
+			Name:      in.Name,
+			SubConfig: in.SubConfig,
+			CreatedAt: now,
+			UpdatedAt: now,
 		}
-		if len(in.Query) > 2000 {
-			writeErr(w, http.StatusBadRequest, "参数过长")
-			return
-		}
-		if _, err := sub.Parse(mustQuery(in.Query)); err != nil {
-			writeErr(w, http.StatusBadRequest, sub.ErrLine(err.Error()))
-			return
-		}
-		list := s.st.Presets()
-		id := nextPresetID(list)
-		preset := model.SubPreset{ID: id, Name: in.Name, Query: in.Query, CreatedAt: time.Now()}
-		list = append(list, preset)
-		if err := s.st.SetPresets(list); err != nil {
+		list = append(list, item)
+		if err := s.st.SetSubs(list); err != nil {
 			writeErr(w, http.StatusInternalServerError, "保存失败")
 			return
 		}
-		writeJSON(w, http.StatusOK, preset)
+		writeJSON(w, http.StatusOK, item)
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "仅支持 GET / POST")
 	}
 }
 
-func (s *Server) handlePresetItem(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/presets/")
-	id = strings.TrimSuffix(id, "/")
+func (s *Server) handleSubItem(w http.ResponseWriter, r *http.Request) {
+	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/subs/"), "/")
 	if id == "" {
-		writeErr(w, http.StatusBadRequest, "缺少预设 ID")
+		writeErr(w, http.StatusBadRequest, "缺少订阅 ID")
 		return
 	}
-	list := s.st.Presets()
+	list := s.st.Subs()
 	idx := -1
-	for i, preset := range list {
-		if preset.ID == id {
+	for i, item := range list {
+		if item.ID == id {
 			idx = i
 			break
 		}
 	}
 	if idx < 0 {
-		writeErr(w, http.StatusNotFound, "预设不存在")
+		writeErr(w, http.StatusNotFound, "订阅不存在")
 		return
 	}
 	switch r.Method {
 	case http.MethodPut:
-		var in struct {
-			Name  *string `json:"name"`
-			Query *string `json:"query"`
-		}
+		var in subPayload
 		if err := decodeJSON(r, &in); err != nil {
 			writeErr(w, http.StatusBadRequest, "请求格式错误")
 			return
 		}
-		if in.Name != nil {
-			v := strings.TrimSpace(*in.Name)
-			if v == "" || len([]rune(v)) > 60 {
-				writeErr(w, http.StatusBadRequest, "名称不能为空且不能超过 60 个字符")
-				return
-			}
-			list[idx].Name = v
+		if err := normalizeSubPayload(&in); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
 		}
-		if in.Query != nil {
-			v := strings.TrimPrefix(strings.TrimSpace(*in.Query), "?")
-			if len(v) > 2000 {
-				writeErr(w, http.StatusBadRequest, "参数过长")
-				return
-			}
-			if _, err := sub.Parse(mustQuery(v)); err != nil {
-				writeErr(w, http.StatusBadRequest, sub.ErrLine(err.Error()))
-				return
-			}
-			list[idx].Query = v
-		}
-		if err := s.st.SetPresets(list); err != nil {
+		list[idx].Name = in.Name
+		list[idx].SubConfig = in.SubConfig
+		list[idx].UpdatedAt = time.Now()
+		if err := s.st.SetSubs(list); err != nil {
 			writeErr(w, http.StatusInternalServerError, "保存失败")
 			return
 		}
 		writeJSON(w, http.StatusOK, list[idx])
 	case http.MethodDelete:
 		list = append(list[:idx], list[idx+1:]...)
-		if err := s.st.SetPresets(list); err != nil {
+		if err := s.st.SetSubs(list); err != nil {
 			writeErr(w, http.StatusInternalServerError, "保存失败")
 			return
 		}
@@ -1012,19 +1001,14 @@ func (s *Server) handlePresetItem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func nextPresetID(list []model.SubPreset) string {
+func nextSubID(list []model.Subscription) string {
 	max := 0
-	for _, p := range list {
-		if n, err := strconv.Atoi(strings.TrimPrefix(p.ID, "p")); err == nil && n > max {
+	for _, item := range list {
+		if n, err := strconv.Atoi(strings.TrimPrefix(item.ID, "s")); err == nil && n > max {
 			max = n
 		}
 	}
-	return fmt.Sprintf("p%02d", max+1)
-}
-
-func mustQuery(raw string) url.Values {
-	q, _ := url.ParseQuery(raw)
-	return q
+	return fmt.Sprintf("s%02d", max+1)
 }
 
 func (s *Server) handleLatency(w http.ResponseWriter, r *http.Request) {
@@ -1255,18 +1239,27 @@ func nextTaskID(list []model.Task) string {
 }
 
 func (s *Server) handleSubPreview(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeErr(w, http.StatusMethodNotAllowed, "仅支持 GET")
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "仅支持 POST")
 		return
 	}
-	p, err := sub.Parse(r.URL.Query())
+	var in subPayload
+	if err := decodeJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if err := normalizeSubPayload(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, err := sub.Parse(sub.ConfigValues(in.SubConfig))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, sub.ErrLine(err.Error()))
 		return
 	}
 	cfg := s.st.Config()
 	cutoff := time.Now().Add(-time.Duration(cfg.ResultTTLMin) * time.Minute)
-	cdn, relay := sub.BuildParts(model.FreshResults(s.st.Results(), cutoff), p, time.Now().UnixNano())
+	cdn, relay := sub.BuildParts(model.FreshResults(s.st.Results(), cutoff), p)
 	lines := append(cdn, relay...)
 	preview := lines
 	if len(preview) > 12 {
@@ -1290,7 +1283,26 @@ func (s *Server) handleSub(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "# 仅支持 GET")
 		return
 	}
-	p, err := sub.Parse(r.URL.Query())
+	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/sub/"), "/")
+	if id == "" || strings.Contains(id, "/") {
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprintln(w, "# 订阅不存在")
+		return
+	}
+	var found *model.Subscription
+	for _, item := range s.st.Subs() {
+		if item.ID == id {
+			cp := item
+			found = &cp
+			break
+		}
+	}
+	if found == nil {
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprintln(w, "# 订阅不存在")
+		return
+	}
+	p, err := sub.Parse(sub.ConfigValues(found.SubConfig))
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		fmt.Fprintln(w, "# "+sub.ErrLine(err.Error()))
@@ -1304,7 +1316,7 @@ func (s *Server) handleSub(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "# 暂无测速数据，请等待后台完成测速")
 		return
 	}
-	lines := sub.Build(results, p, time.Now().UnixNano())
+	lines := sub.Build(results, p)
 	if len(lines) == 0 {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprintln(w, "# 暂无符合条件的节点")

@@ -118,12 +118,33 @@ func FreshResults(results []Result, cutoff time.Time) []Result {
 	return out
 }
 
-// SubPreset is a saved subscription query string with a user-facing name.
-type SubPreset struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Query     string    `json:"query"`
+// SubConfig is the saved configuration of a subscription.
+type SubConfig struct {
+	Type           string         `json:"type"`
+	Regions        []string       `json:"regions,omitempty"`
+	CDNN           int            `json:"cdnN,omitempty"`
+	CDNPerRegion   map[string]int `json:"cdnRn,omitempty"`
+	CDNMs          *float64       `json:"cdnMs,omitempty"`
+	CDNMbps        *float64       `json:"cdnMbps,omitempty"`
+	CDNPorts       string         `json:"cdnPorts,omitempty"`
+	CDNSort        string         `json:"cdnSort,omitempty"`
+	RelayN         int            `json:"relayN,omitempty"`
+	RelayPerRegion map[string]int `json:"relayRn,omitempty"`
+	RelayMs        *float64       `json:"relayMs,omitempty"`
+	RelayPorts     string         `json:"relayPorts,omitempty"`
+	RelaySort      string         `json:"relaySort,omitempty"`
+	IPv6           bool           `json:"ipv6,omitempty"`
+	Fmt            string         `json:"fmt,omitempty"`
+}
+
+// Subscription is a saved subscription with a stable public ID. The name is
+// just a label; the public URL is /sub/{id} and never changes on edit.
+type Subscription struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	SubConfig
 	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // Test task types.
@@ -165,7 +186,7 @@ func DefaultTasks(c Config) []Task {
 	return []Task{
 		{
 			ID:          "t01",
-			Name:        "延迟测试",
+			Name:        "延迟测试（CDN）",
 			Type:        TaskLatency,
 			Enabled:     false,
 			Mode:        c.LatencyMode,
@@ -178,7 +199,7 @@ func DefaultTasks(c Config) []Task {
 		},
 		{
 			ID:          "t02",
-			Name:        "测速",
+			Name:        "测速（CDN）",
 			Type:        TaskSpeed,
 			Enabled:     false,
 			Mode:        c.SpeedMode,
@@ -192,7 +213,7 @@ func DefaultTasks(c Config) []Task {
 		},
 		{
 			ID:          "t03",
-			Name:        "中转延迟测试",
+			Name:        "延迟测试（中转）",
 			Type:        TaskRelay,
 			Enabled:     false,
 			Mode:        c.LatencyMode,

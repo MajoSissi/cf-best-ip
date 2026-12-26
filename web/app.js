@@ -5,9 +5,9 @@
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
   const VIEW_META = {
-    sub: ["订阅", "按条件生成可直接导入客户端的订阅链接。"],
-    results: ["结果", "测速与延迟结果列表，CDN 优选与中转分开查看。"],
-    tasks: ["任务", "延迟测试和测速任务的调度、执行与进度。"],
+    sub: ["订阅", "创建并管理订阅；每个订阅有唯一的固定链接 /sub/{id}，修改配置不影响链接。"],
+    results: ["结果", "测速与延迟结果列表，CDN 与中转分开查看。"],
+    tasks: ["任务", "延迟测试与测速任务的调度、执行与进度。"],
     sources: ["来源", "拉取 Cloudflare 优选 IP / 中转地址列表。"],
     settings: ["设置", "来源调度、代理、探测参数与地区置顶。"],
   };
@@ -17,14 +17,15 @@
     regions: [],
     subType: "cdn",
     selectedRegions: new Set(),
-    selectedCarriers: new Set(),
     perRegion: {},
     relayPerRegion: {},
     previewSeq: 0,
     previewTimer: null,
     pollTimer: null,
     view: "sub",
-    presets: [],
+    subs: [],
+    subView: "list",
+    editingSubId: null,
     tasks: [],
     config: null,
     editingTask: null,
@@ -37,7 +38,6 @@
     resultsMaxLatency: "",
     regionPins: [],
     results: { page: 1, pageSize: 50, total: 0, pages: 1, sort: "speed", dir: "desc" },
-    presetId: "",
     sourceList: [],
     sourceQuery: "",
     sourceState: "all",
@@ -136,6 +136,7 @@
     $$(".view").forEach((v) => v.classList.toggle("on", v.dataset.view === name));
     $("#page-title").textContent = VIEW_META[name][0];
     $("#page-desc").textContent = VIEW_META[name][1];
+    if (name === "sub") showSubView(state.subView);
     if (name === "results") loadResults();
     if (name === "tasks") loadTasks();
     if (name === "sources") loadSources();
@@ -176,9 +177,9 @@
       taskMetrics.hidden = true;
       const lastRun = [
         ["来源", st.lastSourceAt],
-        ["延迟", st.lastLatencyAt],
-        ["测速", st.lastSpeedAt],
-        ["中转", st.lastRelayAt],
+        ["延迟（CDN）", st.lastLatencyAt],
+        ["测速（CDN）", st.lastSpeedAt],
+        ["延迟（中转）", st.lastRelayAt],
       ].filter(([, t]) => hasTime(t)).sort((a, b) => new Date(b[1]) - new Date(a[1]))[0];
       if (lastRun) {
         el.classList.add("ok");
@@ -207,13 +208,13 @@
       nextRows.push(`<div class="sc-next-row"><span>下次来源更新</span><b>${fmtTime(ov.nextSourceAt)}</b></div>`);
     }
     if (ov.nextLatencyAt) {
-      nextRows.push(`<div class="sc-next-row"><span>下次延迟测试</span><b>${fmtTime(ov.nextLatencyAt)}</b></div>`);
+      nextRows.push(`<div class="sc-next-row"><span>延迟测试（CDN）</span><b>${fmtTime(ov.nextLatencyAt)}</b></div>`);
     }
     if (ov.nextSpeedAt) {
-      nextRows.push(`<div class="sc-next-row"><span>下次测速</span><b>${fmtTime(ov.nextSpeedAt)}</b></div>`);
+      nextRows.push(`<div class="sc-next-row"><span>测速（CDN）</span><b>${fmtTime(ov.nextSpeedAt)}</b></div>`);
     }
     if (ov.nextRelayAt) {
-      nextRows.push(`<div class="sc-next-row"><span>下次中转测试</span><b>${fmtTime(ov.nextRelayAt)}</b></div>`);
+      nextRows.push(`<div class="sc-next-row"><span>延迟测试（中转）</span><b>${fmtTime(ov.nextRelayAt)}</b></div>`);
     }
     const src = ov.sources || {};
     const enabledLine = `<div class="sc-next-row"><span>启用来源</span><b>${src.enabled || 0} / ${src.total || 0}</b></div>`;
@@ -312,9 +313,9 @@
   /* ---------- subscription builder ---------- */
 
   const TYPE_NOTES = {
-    cdn: "只输出经过本机延迟 / 测速的 Cloudflare 边缘节点。",
-    relay: "只输出中转 ProxyIP，数量由中转配额控制；已测中转可按本机 TCP 延迟筛选，测过不通的会自动排除。",
-    all: "同时输出 CDN 优选与中转，各自使用独立配额与规则。",
+    cdn: "只输出 CDN 节点：经过本机延迟 / 测速的 Cloudflare 边缘节点。",
+    relay: "只输出中转节点，数量由中转配额控制；已测中转可按本机 TCP 延迟筛选，测过不通的会自动排除。",
+    all: "同时输出 CDN 与中转，各自使用独立配额与规则。",
   };
 
   function syncSubType() {
@@ -330,67 +331,78 @@
     renderRegionChips();
   }
 
-  function collectRegionQuota(store) {
-    const out = [];
+  function collectRegionQuotaObj(store) {
+    const out = {};
     for (const cc of Array.from(state.selectedRegions)) {
       const v = store[cc];
-      if (v !== undefined && String(v).trim() !== "") out.push(`${cc}.${String(v).trim()}`);
+      if (v !== undefined && String(v).trim() !== "") out[cc] = Number(v);
     }
     return out;
   }
 
-  function buildQuery() {
-    const q = new URLSearchParams();
-    if (state.subType !== "cdn") q.set("type", state.subType);
-    if (state.selectedRegions.size > 0) {
-      q.set("regions", Array.from(state.selectedRegions).join(","));
-    }
-    if (state.subType !== "relay") {
-      const n = $("#sub-cdn-n").value.trim();
-      if (n !== "") q.set("cdnN", n);
-      const rn = collectRegionQuota(state.perRegion);
-      if (rn.length > 0) q.set("cdnRn", rn.join(","));
-      const ms = $("#sub-cdn-ms").value.trim();
-      if (ms !== "") q.set("cdnMs", ms);
-      const mbps = $("#sub-cdn-mbps").value.trim();
-      if (mbps !== "") q.set("cdnMbps", mbps);
-      if (state.selectedCarriers.size > 0) {
-        q.set("cdnCarrier", Array.from(state.selectedCarriers).join(","));
-      }
-      const ports = $("#sub-cdn-ports").value;
-      if (ports !== "all") q.set("cdnPorts", ports);
-      if ($("#sub-v6").checked) q.set("stack", "6");
-      const sort = $("#sub-cdn-sort").value;
-      if (sort && sort !== "speed") q.set("cdnSort", sort);
-    }
-    if (state.subType !== "cdn") {
-      const relayN = $("#sub-relay-n").value.trim();
-      if (relayN !== "") q.set("relayN", relayN);
-      const rrn = collectRegionQuota(state.relayPerRegion);
-      if (rrn.length > 0) q.set("relayRn", rrn.join(","));
-      const rms = $("#sub-relay-ms").value.trim();
-      if (rms !== "") q.set("relayMs", rms);
-      const rports = $("#sub-relay-ports").value;
-      if (rports !== "all") q.set("relayPorts", rports);
-    }
-    if ($("#sub-random").checked) q.set("mode", "random");
-    const fmt = $("#sub-fmt").value.trim();
-    if (fmt !== "") q.set("fmt", fmt);
-    return q;
+  function numValue(sel) {
+    const v = $(sel).value.trim();
+    return v === "" ? undefined : Number(v);
   }
 
-  function subURL() {
-    const q = buildQuery().toString();
-    return `${location.origin}/sub${q ? "?" + q : ""}`;
+  function collectConfig() {
+    const cfg = { type: state.subType, regions: Array.from(state.selectedRegions) };
+    if (state.subType !== "relay") {
+      const n = numValue("#sub-cdn-n");
+      if (n > 0) cfg.cdnN = n;
+      const rn = collectRegionQuotaObj(state.perRegion);
+      if (Object.keys(rn).length) cfg.cdnRn = rn;
+      const ms = numValue("#sub-cdn-ms");
+      if (ms !== undefined) cfg.cdnMs = ms;
+      const mbps = numValue("#sub-cdn-mbps");
+      if (mbps !== undefined) cfg.cdnMbps = mbps;
+      cfg.cdnPorts = $("#sub-cdn-ports").value;
+      cfg.cdnSort = $("#sub-cdn-sort").value;
+      if ($("#sub-v6").checked) cfg.ipv6 = true;
+    }
+    if (state.subType !== "cdn") {
+      const n = numValue("#sub-relay-n");
+      if (n > 0) cfg.relayN = n;
+      const rn = collectRegionQuotaObj(state.relayPerRegion);
+      if (Object.keys(rn).length) cfg.relayRn = rn;
+      const ms = numValue("#sub-relay-ms");
+      if (ms !== undefined) cfg.relayMs = ms;
+      cfg.relayPorts = $("#sub-relay-ports").value;
+      cfg.relaySort = $("#sub-relay-sort").value;
+    }
+    const fmt = $("#sub-fmt").value.trim();
+    if (fmt) cfg.fmt = fmt;
+    return cfg;
+  }
+
+  function subPublicURL(id) {
+    return `${location.origin}/sub/${encodeURIComponent(id)}`;
+  }
+
+  function updateSubURLBar() {
+    const url = state.editingSubId ? subPublicURL(state.editingSubId) : "";
+    $("#sub-url").textContent = url || "保存后生成固定链接";
+    const open = $("#open-sub");
+    if (url) {
+      open.href = url;
+      open.hidden = false;
+    } else {
+      open.href = "#";
+      open.hidden = true;
+    }
+    $("#btn-copy").disabled = !url;
   }
 
   async function updateSubPreview() {
     const seq = ++state.previewSeq;
-    const url = subURL();
-    $("#sub-url").textContent = url;
-    $("#open-sub").href = url;
+    updateSubURLBar();
+    if (state.subView !== "editor") return;
     try {
-      const res = await api("/api/sub/preview?" + buildQuery().toString());
+      const res = await api("/api/sub/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(collectConfig()),
+      });
       if (seq !== state.previewSeq) return;
       const parts = [];
       if (state.subType !== "relay") parts.push(`CDN ${res.cdn ?? 0} 条`);
@@ -409,57 +421,27 @@
     state.previewTimer = setTimeout(updateSubPreview, 180);
   }
 
-  function applyQuery(query) {
-    const q = new URLSearchParams(query);
-    state.subType = ["cdn", "relay", "all"].includes(q.get("type")) ? q.get("type") : "cdn";
-    syncSubType();
-    state.selectedRegions.clear();
+  function applySubConfig(cfg) {
+    state.subType = ["cdn", "relay", "all"].includes(cfg.type) ? cfg.type : "cdn";
+    state.selectedRegions = new Set((cfg.regions || []).map((cc) => String(cc).toUpperCase()));
     state.perRegion = {};
+    for (const [cc, v] of Object.entries(cfg.cdnRn || {})) state.perRegion[cc.toUpperCase()] = String(v);
     state.relayPerRegion = {};
-    state.selectedCarriers.clear();
-    const regions = q.get("regions");
-    if (regions && regions !== "all") {
-      for (const cc of regions.split(",")) {
-        const t = cc.trim().toUpperCase();
-        if (t) state.selectedRegions.add(t);
-      }
-    }
-    for (const [key, store] of [["cdnRn", state.perRegion], ["relayRn", state.relayPerRegion]]) {
-      const raw = q.get(key);
-      if (!raw) continue;
-      for (const part of raw.split(",")) {
-        const [cc, v] = part.trim().split(".");
-        if (cc && v !== undefined) {
-          const code = cc.toUpperCase();
-          store[code] = v;
-          state.selectedRegions.add(code);
-        }
-      }
-    }
-    const carrier = q.get("cdnCarrier");
-    if (carrier) {
-      for (const c of carrier.split(",")) {
-        const t = c.trim();
-        if (t) state.selectedCarriers.add(t);
-      }
-    }
-    $("#sub-cdn-n").value = q.get("cdnN") || "";
-    $("#sub-relay-n").value = q.get("relayN") || "";
-    $("#sub-cdn-ms").value = q.get("cdnMs") || "";
-    $("#sub-cdn-mbps").value = q.get("cdnMbps") || "";
-    $("#sub-cdn-ports").value = q.get("cdnPorts") || "all";
-    $("#sub-cdn-sort").value = q.get("cdnSort") === "latency" ? "latency" : "speed";
-    $("#sub-relay-ms").value = q.get("relayMs") || "";
-    $("#sub-relay-ports").value = q.get("relayPorts") || "all";
-    $("#sub-fmt").value = q.get("fmt") || "";
-    $("#sub-v6").checked = q.get("stack") === "6";
-    $("#sub-random").checked = q.get("mode") === "random";
-    $$("#carrier-chips .chip").forEach((el) => {
-      const code = el.dataset.carrier;
-      el.classList.toggle("on", code === "" ? state.selectedCarriers.size === 0 : state.selectedCarriers.has(code));
-    });
+    for (const [cc, v] of Object.entries(cfg.relayRn || {})) state.relayPerRegion[cc.toUpperCase()] = String(v);
+    $("#sub-name").value = cfg.name || "";
+    $("#sub-cdn-n").value = cfg.cdnN ?? "";
+    $("#sub-relay-n").value = cfg.relayN ?? "";
+    $("#sub-cdn-ms").value = cfg.cdnMs ?? "";
+    $("#sub-cdn-mbps").value = cfg.cdnMbps ?? "";
+    $("#sub-cdn-ports").value = cfg.cdnPorts || "all";
+    $("#sub-cdn-sort").value = cfg.cdnSort === "latency" ? "latency" : "speed";
+    $("#sub-relay-ms").value = cfg.relayMs ?? "";
+    $("#sub-relay-ports").value = cfg.relayPorts || "all";
+    $("#sub-relay-sort").value = cfg.relaySort === "source" ? "source" : "latency";
+    $("#sub-fmt").value = cfg.fmt || "";
+    $("#sub-v6").checked = !!cfg.ipv6;
+    syncSubType();
     renderRegionChips();
-    scheduleSubUpdate();
   }
 
   async function loadOverview() {
@@ -472,7 +454,7 @@
         state.regions = ov.topRegions || [];
         renderRegionChips();
       }
-      if (state.view === "sub") updateSubPreview();
+      if (state.view === "sub" && state.subView === "editor") updateSubPreview();
       if (state.view === "sources") {
         const st = ov.state || {};
         const sig = `${st.lastSourceAt || ""}|${st.sourceRunning ? 1 : 0}|${(ov.sources || {}).total || 0}`;
@@ -487,75 +469,105 @@
     }
   }
 
-  /* ---------- presets ---------- */
+  /* ---------- subscriptions ---------- */
 
-  async function loadPresets() {
+  function showSubView(v) {
+    state.subView = v;
+    $("#sub-list-view").hidden = v !== "list";
+    $("#sub-editor-view").hidden = v !== "editor";
+    if (v === "list") {
+      state.editingSubId = null;
+      loadSubs();
+    }
+  }
+
+  async function loadSubs() {
     try {
-      state.presets = (await api("/api/presets")) || [];
-      renderPresets();
+      state.subs = (await api("/api/subs")) || [];
+      renderSubs();
     } catch (e) {
       toast(e.message);
     }
   }
 
-  function selectedPreset() {
-    return state.presets.find((p) => p.id === state.presetId) || null;
+  function subSummary(s) {
+    const parts = [];
+    if (s.type === "relay") parts.push("中转");
+    else if (s.type === "all") parts.push("CDN + 中转");
+    else parts.push("CDN");
+    const regions = s.regions || [];
+    parts.push(regions.length ? regions.join(" ") : "全部地区");
+    if (s.type !== "relay") parts.push(`CDN 每地区 ${s.cdnN || 0}`);
+    if (s.type !== "cdn") parts.push(`中转 每地区 ${s.relayN || 0}`);
+    if (s.fmt) parts.push(`备注 ${s.fmt}`);
+    return parts.join(" · ");
   }
 
-  function renderPresets() {
-    const sel = $("#preset-select");
-    if (!sel) return;
-    if (!state.presets.some((p) => p.id === state.presetId)) {
-      state.presetId = state.presets[0] ? state.presets[0].id : "";
-    }
-    sel.innerHTML = state.presets.length === 0
-      ? `<option value="">还没有预设</option>`
-      : state.presets.map((p) => `<option value="${esc(p.id)}"${p.id === state.presetId ? " selected" : ""}>${esc(p.name)}</option>`).join("");
-    const p = selectedPreset();
-    for (const id of ["#btn-preset-load", "#btn-preset-copy", "#btn-preset-overwrite", "#btn-preset-rename", "#btn-preset-del"]) {
-      const b = $(id);
-      if (b) b.disabled = !p;
-    }
-  }
-
-  async function putPreset(id, payload, okMsg) {
-    try {
-      await api(`/api/presets/${encodeURIComponent(id)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      toast(okMsg);
-      loadPresets();
-    } catch (e) {
-      toast(e.message);
-    }
-  }
-
-  async function savePreset() {
-    const name = $("#preset-name").value.trim();
-    if (!name) {
-      toast("请填写名称");
+  function renderSubs() {
+    const wrap = $("#sub-list");
+    if (state.subs.length === 0) {
+      wrap.innerHTML = `<p class="empty">还没有订阅，点右上角“新建订阅”。</p>`;
       return;
     }
-    const query = buildQuery().toString();
-    const existing = state.presets.find((p) => p.name === name);
-    if (existing) {
-      if (!confirm(`已有同名预设“${name}”，用当前参数覆盖它？`)) return;
-      await putPreset(existing.id, { query }, "已覆盖");
-      $("#preset-name").value = "";
-      return;
-    }
+    wrap.innerHTML = state.subs.map((s) => {
+      const url = subPublicURL(s.id);
+      return `<div class="sub-row" data-id="${esc(s.id)}">
+        <div class="sub-main">
+          <div class="sub-title">
+            <span class="name">${esc(s.name || "未命名订阅")}</span>
+            <span class="tag">${esc(s.id)}</span>
+          </div>
+          <div class="sub-meta">${esc(subSummary(s))}</div>
+          <code class="sub-url">${esc(url)}</code>
+        </div>
+        <div class="sub-ops">
+          <button class="btn small js-sub-copy" type="button">复制链接</button>
+          <a class="btn small ghost" href="${esc(url)}" target="_blank" rel="noopener">打开</a>
+          <button class="btn small ghost js-sub-edit" type="button">编辑</button>
+          <button class="btn small ghost danger js-sub-del" type="button">删除</button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  function openNewSub() {
+    state.editingSubId = null;
+    $("#sub-editor-title").textContent = "新建订阅";
+    applySubConfig({ name: "", type: "cdn", regions: [] });
+    showSubView("editor");
+    updateSubURLBar();
+    scheduleSubUpdate();
+  }
+
+  function openEditSub(s) {
+    state.editingSubId = s.id;
+    $("#sub-editor-title").textContent = "编辑订阅";
+    applySubConfig(s);
+    showSubView("editor");
+    updateSubURLBar();
+    scheduleSubUpdate();
+  }
+
+  async function saveSub() {
+    const payload = Object.assign({ name: $("#sub-name").value.trim() }, collectConfig());
     try {
-      const created = await api("/api/presets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, query }),
-      });
-      $("#preset-name").value = "";
-      if (created && created.id) state.presetId = created.id;
+      let saved;
+      if (state.editingSubId) {
+        saved = await api(`/api/subs/${encodeURIComponent(state.editingSubId)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } else {
+        saved = await api("/api/subs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      }
       toast("已保存");
-      loadPresets();
+      state.editingSubId = saved.id;
+      showSubView("list");
     } catch (e) {
       toast(e.message);
     }
@@ -891,7 +903,7 @@
 
   /* ---------- tasks ---------- */
 
-  const TASK_TYPE_LABEL = { latency: "延迟测试", speed: "测速", relay: "中转延迟" };
+  const TASK_TYPE_LABEL = { latency: "延迟测试（CDN）", speed: "测速（CDN）", relay: "延迟测试（中转）" };
 
   async function loadTasks() {
     try {
@@ -1226,77 +1238,52 @@
       scheduleSubUpdate();
     });
 
-    $("#carrier-chips").addEventListener("click", (ev) => {
-      const chip = ev.target.closest(".chip");
-      if (!chip) return;
-      const c = chip.dataset.carrier;
-      if (c === "") {
-        state.selectedCarriers.clear();
-      } else if (state.selectedCarriers.has(c)) {
-        state.selectedCarriers.delete(c);
-      } else {
-        state.selectedCarriers.add(c);
-      }
-      $$("#carrier-chips .chip").forEach((el) => {
-        const code = el.dataset.carrier;
-        el.classList.toggle("on", code === "" ? state.selectedCarriers.size === 0 : state.selectedCarriers.has(code));
-      });
-      scheduleSubUpdate();
-    });
-
-    for (const id of ["#sub-cdn-n", "#sub-relay-n", "#sub-cdn-ms", "#sub-cdn-mbps", "#sub-cdn-ports", "#sub-cdn-sort", "#sub-relay-ms", "#sub-relay-ports", "#sub-v6", "#sub-random", "#sub-fmt"]) {
+    for (const id of ["#sub-cdn-n", "#sub-relay-n", "#sub-cdn-ms", "#sub-cdn-mbps", "#sub-cdn-ports", "#sub-cdn-sort", "#sub-relay-ms", "#sub-relay-ports", "#sub-relay-sort", "#sub-v6", "#sub-fmt"]) {
       $(id).addEventListener("input", scheduleSubUpdate);
       $(id).addEventListener("change", scheduleSubUpdate);
     }
 
-    $("#btn-save-preset").addEventListener("click", savePreset);
-    $("#preset-name").addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        savePreset();
-      }
+    $("#fmt-vars").addEventListener("click", (ev) => {
+      const chip = ev.target.closest(".chip[data-var]");
+      if (!chip) return;
+      const input = $("#sub-fmt");
+      const token = chip.dataset.var;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      input.value = input.value.slice(0, start) + token + input.value.slice(end);
+      const caret = start + token.length;
+      input.focus();
+      input.setSelectionRange(caret, caret);
+      scheduleSubUpdate();
     });
 
-    $("#preset-select").addEventListener("change", (ev) => {
-      state.presetId = ev.target.value;
-      renderPresets();
-    });
-    $("#btn-preset-load").addEventListener("click", () => {
-      const p = selectedPreset();
-      if (!p) { toast("请先选择预设"); return; }
-      applyQuery(p.query || "");
-      toast(`已载入预设：${p.name}`);
-    });
-    $("#btn-preset-copy").addEventListener("click", () => {
-      const p = selectedPreset();
-      if (!p) { toast("请先选择预设"); return; }
-      const url = `${location.origin}/sub${p.query ? "?" + p.query : ""}`;
-      copyText(url, "订阅链接已复制");
-    });
-    $("#btn-preset-overwrite").addEventListener("click", async () => {
-      const p = selectedPreset();
-      if (!p) return;
-      if (!confirm(`用当前参数覆盖预设“${p.name}”？`)) return;
-      await putPreset(p.id, { query: buildQuery().toString() }, "已覆盖");
-    });
-    $("#btn-preset-rename").addEventListener("click", async () => {
-      const p = selectedPreset();
-      if (!p) return;
-      const name = (prompt("新的预设名称", p.name) || "").trim();
-      if (!name || name === p.name) return;
-      await putPreset(p.id, { name }, "已重命名");
-    });
-    $("#btn-preset-del").addEventListener("click", async () => {
-      const p = selectedPreset();
-      if (!p) return;
-      if (!confirm(`删除预设“${p.name}”？`)) return;
-      try {
-        await api(`/api/presets/${encodeURIComponent(p.id)}`, { method: "DELETE" });
-        toast("已删除");
-        state.presetId = "";
-        loadPresets();
-      } catch (e) {
-        toast(e.message);
+    $("#btn-new-sub").addEventListener("click", openNewSub);
+    $("#btn-sub-back").addEventListener("click", () => showSubView("list"));
+    $("#btn-sub-cancel").addEventListener("click", () => showSubView("list"));
+    $("#btn-sub-save").addEventListener("click", saveSub);
+    $("#sub-list").addEventListener("click", async (ev) => {
+      const row = ev.target.closest(".sub-row");
+      if (!row) return;
+      const id = row.dataset.id;
+      const s = state.subs.find((x) => x.id === id);
+      if (!s) return;
+      if (ev.target.closest(".js-sub-copy")) {
+        copyText(subPublicURL(s.id), "订阅链接已复制");
+        return;
+      }
+      if (ev.target.closest(".js-sub-edit")) {
+        openEditSub(s);
+        return;
+      }
+      if (ev.target.closest(".js-sub-del")) {
+        if (!confirm(`删除订阅“${s.name || s.id}”？`)) return;
+        try {
+          await api(`/api/subs/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+          toast("已删除");
+          loadSubs();
+        } catch (e) {
+          toast(e.message);
+        }
       }
     });
 
@@ -1700,10 +1687,10 @@
     syncSubType();
     syncModeFields();
     await loadConfig();
-    await Promise.all([loadOverview(), loadPresets()]);
+    await Promise.all([loadOverview(), loadSubs()]);
     renderRegionChips();
     await Promise.all([
-      updateSubPreview(),
+      state.subView === "editor" ? updateSubPreview() : Promise.resolve(),
       state.view === "results" ? loadResults() : Promise.resolve(),
       state.view === "tasks" ? loadTasks() : Promise.resolve(),
       state.view === "sources" ? loadSources() : Promise.resolve(),
